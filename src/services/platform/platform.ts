@@ -1,21 +1,35 @@
 import type {
-  AiAgentChatResult,
   DesktopUpdate,
   GitHubAuthToken,
   LocalAiAgent,
   LocalAiAgentModel,
+  McpSessionInfo,
+  McpSessionTermination,
+  McpTurnOutcome,
   NativeHttpRequestPayload,
   NativeHttpResponsePayload,
   OpenTextFileOptions,
+  RevokeMcpScopeInput,
+  RunMcpTurnInput,
   SaveTextFileOptions,
+  StartMcpSessionInput,
+  StopMcpSessionInput,
+  SubmitMcpToolResultsInput,
 } from './types';
 
 export type DesktopDownloadDevicePlatform = 'mac' | 'windows' | 'other';
 
 export const localAiAgentCommandNames = {
-  chat: 'chat_with_ai_agent',
   discover: 'discover_ai_agents',
   discoverModels: 'discover_ai_agent_models',
+} as const;
+
+export const mcpAssistantCommandNames = {
+  startSession: 'start_mcp_assistant_session',
+  runTurn: 'run_mcp_assistant_turn',
+  submitToolResults: 'submit_mcp_assistant_tool_results',
+  stopSession: 'stop_mcp_assistant_session',
+  revokeScope: 'revoke_mcp_assistant_scope',
 } as const;
 
 interface DesktopDownloadNavigator {
@@ -215,19 +229,6 @@ export async function discoverLocalAiAgents(): Promise<LocalAiAgent[]> {
   return invoke<LocalAiAgent[]>(localAiAgentCommandNames.discover);
 }
 
-export async function chatWithLocalAiAgent(input: {
-  agentId: string;
-  model?: string;
-  prompt: string;
-}): Promise<AiAgentChatResult> {
-  if (!isDesktopApp()) {
-    throw new Error('Local AI agents are available in the desktop app.');
-  }
-
-  const { invoke } = await import('@tauri-apps/api/core');
-  return invoke<AiAgentChatResult>(localAiAgentCommandNames.chat, { input });
-}
-
 export async function discoverLocalAiAgentModels(
   agentId: string,
 ): Promise<LocalAiAgentModel[]> {
@@ -252,4 +253,63 @@ export async function executeNativeHttpRequest(
   return invoke<NativeHttpResponsePayload>('execute_native_http_request', {
     request,
   });
+}
+
+async function invokeDesktopMcpCommand<TResult, TInput>(
+  command: string,
+  input: TInput,
+): Promise<TResult> {
+  if (!isDesktopApp()) {
+    throw new Error(
+      'MCP assistant sessions are only available in the desktop app.',
+    );
+  }
+
+  const { invoke } = await import('@tauri-apps/api/core');
+  return invoke<TResult>(command, { input });
+}
+
+export async function startMcpAssistantSession(
+  input: StartMcpSessionInput,
+): Promise<McpSessionInfo> {
+  return invokeDesktopMcpCommand<McpSessionInfo, StartMcpSessionInput>(
+    mcpAssistantCommandNames.startSession,
+    input,
+  );
+}
+
+export async function runMcpAssistantTurn(
+  input: RunMcpTurnInput,
+): Promise<McpTurnOutcome> {
+  return invokeDesktopMcpCommand<McpTurnOutcome, RunMcpTurnInput>(
+    mcpAssistantCommandNames.runTurn,
+    input,
+  );
+}
+
+export async function submitMcpAssistantToolResults(
+  input: SubmitMcpToolResultsInput,
+): Promise<McpTurnOutcome> {
+  return invokeDesktopMcpCommand<McpTurnOutcome, SubmitMcpToolResultsInput>(
+    mcpAssistantCommandNames.submitToolResults,
+    input,
+  );
+}
+
+export async function stopMcpAssistantSession(
+  input: StopMcpSessionInput,
+): Promise<McpSessionTermination> {
+  return invokeDesktopMcpCommand<McpSessionTermination, StopMcpSessionInput>(
+    mcpAssistantCommandNames.stopSession,
+    input,
+  );
+}
+
+export async function revokeMcpAssistantScope(
+  input: RevokeMcpScopeInput,
+): Promise<McpSessionTermination[]> {
+  return invokeDesktopMcpCommand<McpSessionTermination[], RevokeMcpScopeInput>(
+    mcpAssistantCommandNames.revokeScope,
+    input,
+  );
 }

@@ -16,6 +16,10 @@ function isJsonBody(body: string | undefined): boolean {
   }
 }
 
+export interface ExecuteRestApiCallOptions {
+  protectedSend?: boolean;
+}
+
 export async function executeRestApiCall(
   type: string,
   target: string,
@@ -24,6 +28,7 @@ export async function executeRestApiCall(
   body: string | undefined,
   bodyType: 'raw' | 'form-data' | 'x-www-form-urlencoded' | undefined,
   formData: { key: string; value: string }[] | undefined,
+  options?: ExecuteRestApiCallOptions,
 ): Promise<RestCallResult> {
   const url = buildUrlWithQueryParams(target, queryParams);
   const headersObj: Record<string, string> = {};
@@ -67,6 +72,7 @@ export async function executeRestApiCall(
     finalBody = form;
   }
 
+  const isProtectedSend = options?.protectedSend === true;
   const response = await apiRequest(
     {
       url,
@@ -74,7 +80,13 @@ export async function executeRestApiCall(
       headers: finalHeaders,
       body: finalBody,
     },
-    { proxyOnBrowserBlock: true },
+    isProtectedSend
+      ? {
+          proxyOnBrowserBlock: false,
+          proxyOnForbiddenResponse: false,
+          protectedSend: true,
+        }
+      : { proxyOnBrowserBlock: true },
   );
 
   return {

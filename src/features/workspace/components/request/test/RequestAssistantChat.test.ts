@@ -1,5 +1,7 @@
-import { describe, expect, test } from 'bun:test';
-
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { createElement, createRef } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import type { RequestAssistantController } from '../../../hooks/requestAssistantControllerTypes';
 import {
   isRequestAssistantWorkingMessage,
   requestAssistantManageButtonClassName,
@@ -8,6 +10,7 @@ import {
   requestAssistantPanelMotion,
   shouldScrollRequestAssistantChatToEnd,
 } from '../RequestAssistantChat';
+import { RequestAssistantPanel } from '../RequestAssistantPanel';
 
 describe('RequestAssistantChat', () => {
   test('keeps whole words together while wrapping long unbroken content', () => {
@@ -66,5 +69,164 @@ describe('RequestAssistantChat', () => {
     expect(shouldScrollRequestAssistantChatToEnd(true, 3)).toBe(true);
     expect(shouldScrollRequestAssistantChatToEnd(false, 3)).toBe(false);
     expect(shouldScrollRequestAssistantChatToEnd(true, 0)).toBe(false);
+  });
+});
+
+describe('RequestAssistantPanel Wave 3 wiring', () => {
+  let originalWindowDescriptor: PropertyDescriptor | undefined;
+
+  beforeAll(() => {
+    originalWindowDescriptor = Object.getOwnPropertyDescriptor(
+      globalThis,
+      'window',
+    );
+    if (typeof globalThis.window !== 'undefined') {
+      Object.defineProperty(globalThis, 'window', {
+        configurable: true,
+        writable: true,
+        value: {
+          ...globalThis.window,
+          addEventListener:
+            globalThis.window.addEventListener ?? (() => undefined),
+          removeEventListener:
+            globalThis.window.removeEventListener ?? (() => undefined),
+          matchMedia:
+            globalThis.window.matchMedia ??
+            (() => ({
+              matches: false,
+              media: '',
+              onchange: null,
+              addListener: () => undefined,
+              removeListener: () => undefined,
+              addEventListener: () => undefined,
+              removeEventListener: () => undefined,
+              dispatchEvent: () => false,
+            })),
+        },
+      });
+    }
+  });
+
+  afterAll(() => {
+    if (originalWindowDescriptor) {
+      Object.defineProperty(globalThis, 'window', originalWindowDescriptor);
+    }
+  });
+
+  test('renders ScopeGrantBanner, StepProgressCard, BlockedActionCard, DuplicatePickerCard, SecretPreflightBanner, and TaskSummaryCard', () => {
+    const controller: RequestAssistantController = {
+      agents: [
+        {
+          id: 'ollama',
+          name: 'Ollama',
+          kind: 'http',
+          protocol: 'ollama',
+          qualified: true,
+        },
+      ],
+      blockedAction: {
+        reasonClass: 'environment-prohibited',
+        notPerformedStep: 'Write token to Environment',
+        shortcuts: [
+          {
+            destination: 'environment-manager',
+            targetWorkspaceId: 'local',
+            labelKey: 'open_environments',
+          },
+        ],
+      },
+      chatEndRef: createRef<HTMLDivElement>(),
+      clearSecretPreflightFindings: () => {},
+      composerState: { disabled: false, status: 'Ready' },
+      composerValue: '',
+      connectionError: null,
+      dismissBlockedAction: () => {},
+      dismissUndoConflicts: () => {},
+      grantWorkspaceScope: () => {},
+      handleClearChatHistory: () => {},
+      handleClose: () => {},
+      handleCreateDuplicateRequest: () => {},
+      handleDispatchShortcut: () => ({ allowed: true }),
+      handleOpenAssistant: () => {},
+      handleOpenConnectDialog: () => {},
+      handleSelectAgent: () => {},
+      handleSend: async () => {},
+      handleStop: async () => {},
+      handleUndo: () => ({ applied: true, conflicts: [] }),
+      handleUpdateDuplicateRequest: () => {},
+      isClearHistoryDialogOpen: false,
+      isConnectDialogOpen: false,
+      isConnecting: false,
+      isLoadingModels: false,
+      isOpen: true,
+      isPanelVisible: true,
+      isScopeGranted: false,
+      isSending: true,
+      isStopping: false,
+      messages: [],
+      modelLoadingError: null,
+      models: [],
+      pendingDecisions: [],
+      pendingDuplicateRequest: {
+        existingRequest: {
+          id: 'req-1',
+          name: 'Get Users',
+          type: 'GET',
+          target: 'https://api.example.com/users',
+        },
+        response: {
+          summary: 'Duplicate',
+          actions: [],
+        },
+      },
+      revokeWorkspaceScope: async () => {},
+      secretPreflightFindings: [
+        {
+          category: 'api-key',
+          label: 'Provider API Key or Token',
+          hint: 'Remove the key before sending.',
+        },
+      ],
+      selectedAgent: {
+        id: 'ollama',
+        name: 'Ollama',
+        kind: 'http',
+        protocol: 'ollama',
+        qualified: true,
+      },
+      selectedAgentId: 'ollama',
+      selectedModelId: '',
+      setComposerValue: () => {},
+      setIsClearHistoryDialogOpen: () => {},
+      setIsConnectDialogOpen: () => {},
+      setSelectedAgentId: () => {},
+      setSelectedAgentModel: () => {},
+      undoConflicts: [],
+      undoEntries: [
+        {
+          undoId: 'u-1',
+          summary: 'Created draft "Get Users"',
+          objectId: 'req-1',
+          patches: [],
+        },
+      ],
+    };
+
+    const markup = renderToStaticMarkup(
+      createElement(RequestAssistantPanel, {
+        controller,
+        activeWorkspaceId: 'local',
+        activeWorkspaceName: 'Local Workspace',
+        knownObjectIds: new Set(['req-1']),
+        onShortcutClick: () => {},
+      }),
+    );
+
+    expect(markup).toContain('Grant workspace scope');
+    expect(markup).toContain('Assistant turn');
+    expect(markup).toContain('Open Environments');
+    expect(markup).toContain('assistant-duplicate-picker-card');
+    expect(markup).toContain('Possible credential detected');
+    expect(markup).toContain('Task summary');
   });
 });

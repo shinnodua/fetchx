@@ -1,5 +1,5 @@
 import type React from 'react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { CopyIcon } from '../../../../../assets/svgs';
 import {
   Badge,
@@ -24,8 +24,14 @@ export const responsePaneContentClassName =
 
 export const ResponsePane: React.FC = () => {
   const { toast } = useToast();
-  const { collections, activeTabId, drafts, saveActiveResponse } =
-    useWorkspaceStore();
+  const {
+    collections,
+    activeTabId,
+    drafts,
+    saveActiveResponse,
+    assistantResponseView,
+    assistantLogsView,
+  } = useWorkspaceStore();
   const customRpcs = useRpcStore((state) => state.customRpcs);
   const [isLogsDialogOpen, setIsLogsDialogOpen] = useState(false);
 
@@ -39,6 +45,16 @@ export const ResponsePane: React.FC = () => {
     }
     return null;
   }, [collections, activeTabId, drafts]);
+
+  useEffect(() => {
+    if (
+      activeRequest &&
+      assistantLogsView?.requestId === activeRequest.id &&
+      (activeRequest.response?.logs?.length ?? 0) > 0
+    ) {
+      setIsLogsDialogOpen(true);
+    }
+  }, [activeRequest, assistantLogsView]);
 
   if (!activeRequest) return null;
 
@@ -199,6 +215,11 @@ export const ResponsePane: React.FC = () => {
                   data={activeRequest.response.data}
                   onSave={handleSaveResponse}
                   explorerUrl={txExplorerUrl}
+                  requestedMode={
+                    assistantResponseView?.requestId === activeRequest.id
+                      ? assistantResponseView
+                      : null
+                  }
                 />
               )
             )}

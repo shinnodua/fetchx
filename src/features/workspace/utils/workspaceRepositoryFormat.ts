@@ -16,11 +16,27 @@ export interface WorkspaceManifest {
 }
 
 const cleanRequest = (request: RequestItem): RequestItem => ({
-  ...request,
+  id: request.id,
+  name: request.name,
+  type: request.type,
+  target: request.target,
+  ...(request.abi !== undefined ? { abi: request.abi } : {}),
+  ...(request.functionName !== undefined
+    ? { functionName: request.functionName }
+    : {}),
+  ...(request.network !== undefined ? { network: request.network } : {}),
+  ...(request.contractName !== undefined
+    ? { contractName: request.contractName }
+    : {}),
+  ...(request.customRpcId !== undefined
+    ? { customRpcId: request.customRpcId }
+    : {}),
   args: request.args ?? {},
   headers: request.headers ?? [],
   queryParams: request.queryParams ?? [],
   body: request.body ?? '',
+  ...(request.bodyType !== undefined ? { bodyType: request.bodyType } : {}),
+  ...(request.formData !== undefined ? { formData: request.formData } : {}),
   response: null,
   savedResponses: request.savedResponses ?? [],
   savedResponsesCollapsed: request.savedResponsesCollapsed ?? false,
@@ -28,7 +44,8 @@ const cleanRequest = (request: RequestItem): RequestItem => ({
 
 export const createCollectionsSnapshot = (collections: CollectionItem[]) =>
   collections.map((collection) => ({
-    ...collection,
+    id: collection.id,
+    name: collection.name,
     requests: collection.requests.map(cleanRequest),
   }));
 

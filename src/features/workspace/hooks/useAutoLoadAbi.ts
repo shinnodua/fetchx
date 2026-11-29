@@ -6,11 +6,23 @@ import {
 } from '../../../services/api';
 import { useEnvironmentStore, useWorkspaceStore } from '../../../store';
 import type { RequestItem } from '../types';
+import {
+  canTriggerSideEffect,
+  createUserSideEffectContext,
+  type SideEffectContext,
+} from '../utils/assistant/contracts';
 import { resolveVariables } from '../utils/environment';
+
+export function shouldTriggerAutoLoadAbi(
+  sideEffectContext: SideEffectContext,
+): boolean {
+  return canTriggerSideEffect(sideEffectContext, 'auto-load-abi');
+}
 
 export const useAutoLoadAbi = (
   activeRequest: RequestItem | null,
   activeTabId: string,
+  sideEffectContext: SideEffectContext = createUserSideEffectContext(),
 ) => {
   const { toast } = useToast();
   const updateActiveRequest = useWorkspaceStore(
@@ -30,6 +42,9 @@ export const useAutoLoadAbi = (
   const activeRequestName = activeRequest?.name;
 
   useEffect(() => {
+    if (!shouldTriggerAutoLoadAbi(sideEffectContext)) {
+      return;
+    }
     const network = activeRequestNetwork || '1';
 
     // Get current active variables

@@ -8,6 +8,7 @@ import type { ApiRequest, ApiResponse } from './types';
 export interface ApiClientOptions {
   proxyOnBrowserBlock?: boolean;
   proxyOnForbiddenResponse?: boolean;
+  protectedSend?: boolean;
   confirmProxyForSensitiveRequest?: (
     risk: SensitiveProxyRisk,
   ) => boolean | Promise<boolean>;
@@ -19,6 +20,7 @@ export interface ApiClientOptions {
 export interface NormalizedApiRequest extends ApiRequest {
   method: string;
   headers: Record<string, string>;
+  protectedSend?: boolean;
 }
 
 interface SensitiveProxyRisk {
@@ -179,10 +181,21 @@ export async function apiRequest(
   request: ApiRequest,
   options: ApiClientOptions = {},
 ): Promise<ApiResponse> {
+  const isProtectedSend = options.protectedSend === true;
+  const effectiveOptions: ApiClientOptions = isProtectedSend
+    ? {
+        ...options,
+        proxyOnBrowserBlock: false,
+        proxyOnForbiddenResponse: false,
+        protectedSend: true,
+      }
+    : options;
+
   const normalizedRequest: NormalizedApiRequest = {
     ...request,
     method: request.method ?? 'GET',
     headers: request.headers ?? {},
+    protectedSend: isProtectedSend,
   };
 
   const origin = getUrlOrigin(normalizedRequest.url);
@@ -194,22 +207,26 @@ export async function apiRequest(
   // Check if we should bypass direct request because origin is known to be blocked by CORS
   if (
     !isDesktopApp() &&
-    options.proxyOnBrowserBlock &&
+    !isProtectedSend &&
+    effectiveOptions.proxyOnBrowserBlock &&
     isFetchxApiConfigured() &&
     origin &&
     !isFetchxOrigin &&
     useCorsStore.getState().isOriginBlocked(origin)
   ) {
-    await confirmSensitiveProxyRequest(normalizedRequest, options);
-    return await callCorsProxy(normalizedRequest);
+    await confirmSensitiveProxyRequest(normalizedRequest, effectiveOptions);
+    return await callCorsProxy(normalizedRequest, {
+      protectedSend: isProtectedSend,
+    });
   }
 
   try {
     const directRequestExecutor =
-      options.executeDirectRequest ?? directApiRequest;
+      effectiveOptions.executeDirectRequest ?? directApiRequest;
     const directResponse = await directRequestExecutor(normalizedRequest);
     if (
-      !options.proxyOnForbiddenResponse ||
+      isProtectedSend ||
+      !effectiveOptions.proxyOnForbiddenResponse ||
       isFetchxOrigin ||
       directResponse.status !== 403
     ) {
@@ -217,7 +234,8 @@ export async function apiRequest(
     }
   } catch (error) {
     if (
-      !options.proxyOnBrowserBlock ||
+      isProtectedSend ||
+      !effectiveOptions.proxyOnBrowserBlock ||
       isFetchxOrigin ||
       !isBrowserFetchBlocked(error)
     ) {
@@ -234,8 +252,10 @@ export async function apiRequest(
     }
   }
 
-  await confirmSensitiveProxyRequest(normalizedRequest, options);
-  return await callCorsProxy(normalizedRequest);
+  await confirmSensitiveProxyRequest(normalizedRequest, effectiveOptions);
+  return await callCorsProxy(normalizedRequest, {
+    protectedSend: isProtectedSend,
+  });
 }
 
 export function getMissingProxyConfigurationMessage() {
@@ -259,12 +279,15 @@ export function buildUrlWithQueryParams(
 
 async function directApiRequest(request: NormalizedApiRequest) {
   if (isDesktopApp()) {
-    return await executeNativeRequest(request);
+    return await executeNativeRequest(request, undefined, {
+      protectedSend: request.protectedSend,
+    });
   }
 
   const fetchOptions: RequestInit = {
     method: request.method,
     headers: request.headers,
+    ...(request.protectedSend ? { redirect: 'error' } : {}),
   };
 
   if (request.method !== 'GET' && request.body !== undefined) {

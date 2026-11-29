@@ -1,25 +1,38 @@
 import {
   executeNativeHttpRequest,
+  type NativeHttpRequestPayload,
   type NativeHttpResponsePayload,
 } from '../platform';
 import type { NormalizedApiRequest } from './httpClient';
 import type { ApiResponse } from './types';
 
+export interface NativeHttpRequestWithPolicy extends NativeHttpRequestPayload {
+  allowRedirects?: boolean;
+}
+
 export async function executeNativeRequest(
   request: NormalizedApiRequest,
-  executeNative: typeof executeNativeHttpRequest = executeNativeHttpRequest,
+  executeNative: (
+    payload: NativeHttpRequestWithPolicy,
+  ) => Promise<NativeHttpResponsePayload> = executeNativeHttpRequest,
+  options?: { protectedSend?: boolean },
 ): Promise<ApiResponse> {
   const { bodyString, headers } = await serializeNativeRequestBody(
     request.body,
     request.headers,
   );
 
-  const nativeResponse = await executeNative({
+  const isProtected =
+    options?.protectedSend === true || request.protectedSend === true;
+  const payload: NativeHttpRequestWithPolicy = {
     url: request.url,
     method: request.method,
     headers,
     body: bodyString,
-  });
+    ...(isProtected ? { allowRedirects: false } : {}),
+  };
+
+  const nativeResponse = await executeNative(payload);
 
   return parseNativeResponse(nativeResponse);
 }

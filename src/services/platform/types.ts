@@ -23,6 +23,100 @@ export interface LocalAiAgent {
   command?: string;
   endpoint?: string;
   protocol: string;
+  qualified?: boolean;
+  requiresOptIn?: boolean;
+  isolationLabel?: string;
+  unavailableReason?: string;
+}
+
+export interface StartMcpSessionInput {
+  agentId: string;
+  workspaceId: string;
+  model?: string;
+  allowUnisolatedCli?: boolean;
+}
+
+export interface McpSessionInfo {
+  sessionId: string;
+  taskId: string;
+  workspaceId: string;
+  epoch: number;
+  agentId: string;
+  protocol: string;
+  isolationLabel: string;
+  mcpProtocolVersion: string;
+  availableTools: string[];
+  maxIterations: number;
+  maxInputChars: number;
+  maxOutputTokens: number;
+  maxActiveSeconds: number;
+}
+
+export interface RunMcpTurnInput {
+  sessionId: string;
+  epoch: number;
+  prompt: string;
+  safeContext?: unknown;
+  model?: string;
+}
+
+export interface ValidatedMcpToolCall {
+  callId: string;
+  operationId: string;
+  name: string;
+  arguments: Record<string, unknown>;
+}
+
+export interface McpToolExecutionResult {
+  callId: string;
+  operationId: string;
+  isError?: boolean;
+  content: unknown;
+}
+
+export interface SubmitMcpToolResultsInput {
+  sessionId: string;
+  epoch: number;
+  results: McpToolExecutionResult[];
+}
+
+export interface StopMcpSessionInput {
+  sessionId: string;
+  epoch?: number;
+}
+
+export interface RevokeMcpScopeInput {
+  sessionId?: string;
+  workspaceId?: string;
+}
+
+export type McpTurnOutcome =
+  | {
+      status: 'toolCallsRequired';
+      sessionId: string;
+      epoch: number;
+      iteration: number;
+      pendingToolCalls: ValidatedMcpToolCall[];
+    }
+  | {
+      status: 'completed';
+      sessionId: string;
+      epoch: number;
+      iteration: number;
+      content: string;
+    }
+  | {
+      status: 'stopped';
+      sessionId: string;
+      epoch: number;
+      reason: string;
+    };
+
+export interface McpSessionTermination {
+  sessionId: string;
+  epoch: number;
+  status: string;
+  stoppedWithinMs: number;
 }
 
 export interface LocalAiAgentModel {

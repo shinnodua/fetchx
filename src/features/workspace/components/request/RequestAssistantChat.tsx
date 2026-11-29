@@ -1,8 +1,21 @@
+import { useMemo } from 'react';
 import { ChatIcon } from '../../../../assets/svgs';
-import { Button } from '../../../../components';
+import { Button, Dialog } from '../../../../components';
+import { isDesktopApp } from '../../../../services/platform';
+import {
+  useAiAssistantStore,
+  useEnvironmentStore,
+  useWorkspaceStore,
+} from '../../../../store';
 import { cn } from '../../../../utils/cn';
 import { useRequestAssistantController } from '../../hooks';
 import type { RequestItem } from '../../types';
+import type { UserShortcut } from '../../utils/assistant';
+import {
+  getLocalAgentQualificationView,
+  LocalAgentConnectionDialog,
+  type LocalAgentQualification,
+} from './LocalAgentConnectionDialog';
 import {
   isRequestAssistantWorkingMessage,
   RequestAssistantPanel,
@@ -29,6 +42,87 @@ export function RequestAssistantChat({
   launcherLabel,
 }: RequestAssistantChatProps) {
   const controller = useRequestAssistantController(activeRequest);
+  const {
+    agents,
+    connectionError,
+    handleClearChatHistory,
+    handleOpenConnectDialog,
+    handleSelectAgent,
+    isClearHistoryDialogOpen,
+    isConnectDialogOpen,
+    isConnecting,
+    isLoadingModels,
+    modelLoadingError,
+    models,
+    selectedAgent,
+    selectedAgentId,
+    selectedModelId,
+    setIsClearHistoryDialogOpen,
+    setIsConnectDialogOpen,
+    setSelectedAgentModel,
+  } = controller;
+
+  const { activeWorkspaceId, collections, drafts, workspaces } =
+    useWorkspaceStore();
+  const {
+    acknowledgedUnisolatedAgents,
+    acknowledgeUnisolatedAgent,
+    revokeUnisolatedAgent,
+  } = useAiAssistantStore();
+  const activeWorkspaceName =
+    workspaces.find((w) => w.id === activeWorkspaceId)?.name ??
+    'Local Workspace';
+  const knownObjectIds = useMemo(
+    () =>
+      new Set<string>([
+        ...Object.keys(drafts),
+        ...collections.flatMap((c) => c.requests.map((r) => r.id)),
+      ]),
+    [collections, drafts],
+  );
+
+  const handleShortcutClick = (shortcut: UserShortcut) => {
+    const result = controller.handleDispatchShortcut(shortcut, true);
+    if (!result.allowed) return;
+    if (shortcut.destination === 'environment-manager') {
+      useEnvironmentStore.getState().setManageEnvOpen(true);
+    } else if (shortcut.destination === 'agent-manager') {
+      handleOpenConnectDialog();
+    } else if (shortcut.destination === 'workspace-manager') {
+      const gate = document.querySelector<HTMLElement>(
+        '[data-testid="assistant-scope-grant-gate"]',
+      );
+      gate?.scrollIntoView({ block: 'nearest' });
+      gate?.querySelector<HTMLButtonElement>('button')?.focus();
+    } else if (
+      shortcut.destination === 'request-review' &&
+      shortcut.targetObjectId
+    ) {
+      useWorkspaceStore.getState().openTab(shortcut.targetObjectId);
+    }
+  };
+
+  const qualificationByAgentId = useMemo(() => {
+    const map: Record<string, LocalAgentQualification> = {};
+    for (const agent of agents) {
+      if (
+        agent.qualified !== undefined ||
+        agent.isolationLabel !== undefined ||
+        agent.unavailableReason !== undefined
+      ) {
+        const fallback = getLocalAgentQualificationView(agent);
+        map[agent.id] = {
+          qualified: agent.qualified ?? fallback.qualified,
+          requiresOptIn: agent.requiresOptIn ?? fallback.requiresOptIn,
+          isolationLabel: agent.isolationLabel ?? fallback.isolationLabel,
+          unavailableReason:
+            agent.unavailableReason ?? fallback.unavailableReason,
+          destinationLabel: fallback.destinationLabel,
+        };
+      }
+    }
+    return map;
+  }, [agents]);
 
   return (
     <>
@@ -51,7 +145,63 @@ export function RequestAssistantChat({
         />
         {launcherLabel && <span>{launcherLabel}</span>}
       </Button>
-      <RequestAssistantPanel controller={controller} />
+      <RequestAssistantPanel
+        controller={controller}
+        activeWorkspaceId={activeWorkspaceId}
+        activeWorkspaceName={activeWorkspaceName}
+        knownObjectIds={knownObjectIds}
+        onShortcutClick={handleShortcutClick}
+      />
+      <LocalAgentConnectionDialog
+        acknowledgedUnisolatedAgents={acknowledgedUnisolatedAgents}
+        agents={agents}
+        error={connectionError}
+        isDesktop={isDesktopApp()}
+        isDiscovering={isConnecting}
+        isOpen={isConnectDialogOpen}
+        isLoadingModels={isLoadingModels}
+        modelError={modelLoadingError?.message ?? null}
+        models={models}
+        qualificationByAgentId={qualificationByAgentId}
+        selectedAgentId={selectedAgentId}
+        selectedModelId={selectedModelId}
+        onClose={() => setIsConnectDialogOpen(false)}
+        onConnect={handleSelectAgent}
+        onModelChange={(modelId) => {
+          if (selectedAgent) setSelectedAgentModel(selectedAgent.id, modelId);
+        }}
+        onRefresh={() => handleOpenConnectDialog()}
+        onToggleUnisolatedOptIn={(agentId, acknowledged) => {
+          if (acknowledged) {
+            acknowledgeUnisolatedAgent(agentId);
+          } else {
+            revokeUnisolatedAgent(agentId);
+          }
+        }}
+      />
+      <Dialog
+        isOpen={isClearHistoryDialogOpen}
+        onClose={() => setIsClearHistoryDialogOpen(false)}
+        title="Clear chat history?"
+        description="This removes the assistant conversation stored on this device. It does not remove requests, collections, or your connected agent."
+      >
+        <div className="flex justify-end gap-2">
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={() => setIsClearHistoryDialogOpen(false)}
+          >
+            Cancel
+          </Button>
+          <Button
+            type="button"
+            variant="primary"
+            onClick={handleClearChatHistory}
+          >
+            Clear history
+          </Button>
+        </div>
+      </Dialog>
     </>
   );
 }

@@ -53,7 +53,7 @@ These boundaries make future structured-output or MCP adapters interchangeable w
 
 Discovery lives behind `src/services/platform` and is implemented by the focused `src-tauri/src/ai_agents/` Tauri feature module. `src-tauri/src/lib.rs` only registers those commands with the desktop application. The backend resolves every selected agent ID against its fixed allowlist; it does not trust a renderer-provided endpoint or protocol.
 
-The frontend calls the desktop bridge commands `discover_ai_agents`, `discover_ai_agent_models`, and `chat_with_ai_agent`; their names are kept aligned with the corresponding Tauri command handlers.
+The frontend calls the desktop bridge commands `discover_ai_agents`, `discover_ai_agent_models`, `start_mcp_assistant_session`, `run_mcp_assistant_turn`, `submit_mcp_assistant_tool_results`, `stop_mcp_assistant_session`, and `revoke_mcp_assistant_scope`; their names are kept aligned with the corresponding Tauri command handlers.
 
 The bridge discovers supported CLIs from `PATH` and standard GUI-safe install locations, plus localhost HTTP agents on fixed ports. The backend resolves every CLI and HTTP selection from a fixed allowlist; a renderer cannot supply a command, endpoint, or protocol. All agent calls have a 1 MB output limit and a 120-second timeout.
 
@@ -98,3 +98,58 @@ It should return one of:
 ```json
 { "message": "{...structured agent response...}" }
 ```
+
+## MCP Security Architecture
+
+The MCP-backed assistant enforces strict app-owned authority boundaries across the renderer, local store, and native Tauri runtime:
+
+- **Workspace-Bound Scope & Epoch Authority (`contracts.ts`):** Every assistant session is bound to a single `workspaceId`, `taskId`, `sessionId`, and monotonically increasing `epoch`. Switching workspaces, clicking `Revoke`, clicking `Stop`, or disconnecting increments the epoch and immediately invalidates pending decisions and late-arriving tool results.
+- **Model-Safe Context (`secrets.ts`):** `projectSafeContext` projects only opaque handles (`col_1`, `req_1`), safe aliases, request kinds, and boolean presence indicators. Raw request names, URLs, headers, bodies, contract arguments, and environment values are never sent to the model.
+- **Composer Secret Preflight (`SecretPreflightBanner.tsx`):** `runComposerSecretPreflight` runs synchronously before message persistence or IPC send, blocking suspected private keys, Bearer/Basic tokens, provider API keys, and inline credential assignments without ever echoing the detected secret.
+- **First-Party UI Cards (`assistant/`):** `ScopeGrantBanner`, `StepProgressCard`, `BlockedActionCard`, `DuplicatePickerCard`, `CredentialReviewDialog`, and `TaskSummaryCard` are rendered strictly from verified app state—never from model-generated HTML or markdown links.
+
+## Qualified vs. Unqualified Runtimes
+
+`LocalAgentConnectionDialog` displays explicit runtime qualification and processing destination metadata for every discovered agent:
+
+- **Qualified (`Verified isolated`):** Meets platform isolation and MCP requirements on the current OS/version.
+- **Unisolated CLI (Explicit Per-CLI Opt-In):** CLI agents (`cli:*`) remain `qualified: false` with `requiresOptIn: true`, labeled `Unisolated CLI` and `Runs on host machine (filesystem, shell, network)`. They cannot be connected or used for MCP assistant turns by default. Users can explicitly acknowledge an in-dialog warning explaining that the CLI runs directly on the host machine with filesystem, shell, and network access outside Fetchx's sandbox, which persists per-agent opt-in in `useAiAssistantStore` (`acknowledgedUnisolatedAgents`), enables **Connect**, passes `allowUnisolatedCli: true` to `start_mcp_assistant_session`, and displays `Unisolated CLI (opt-in)` in `ScopeGrantBanner`.
+- **Unqualified (`Unavailable`):** Non-CLI runtimes that fail desktop isolation requirements cannot be selected for MCP assistant tasks. Existing saved agent preferences and legacy transcripts remain visible without deletion.
+- **Processing Destination Labels:** Localhost endpoints are never labeled `Offline / Local-only` merely because their URL is `127.0.0.1` or `localhost`; they display `Localhost endpoint (isolation unverified — cannot confirm offline-only)` unless platform isolation is verified.
+
+## Transport Matrix
+
+| Transport | Scope | Authority & Limits |
+| --- | --- | --- |
+| **Desktop MCP Bridge (`src-tauri/src/ai_agents/`)** | Localhost services & qualified runtimes | Allowlisted agent IDs only; 1 MB output cap; 120s active processing cap (`ACTIVE_PROCESSING_CAP_MS`). |
+| **Renderer Tool Envelope (`validateToolEnvelope`)** | Fixed 13-tool allowlist (`ALLOWED_MCP_TOOL_NAMES`) | Rejects unknown fields, payloads exceeding depth 6, arrays/keys > 100, or strings > 16,384 chars. |
+| **Web Browser** | Discovery disabled | `LocalAgentConnectionDialog` prompts the user to open Fetchx Desktop. |
+
+## CredentialBinding Ledger & Review
+
+- **`CredentialReviewDialog`:** Triggered when an AI-edited or imported request changes destination (`origin`, `scheme`, `port`) or credential slot, or when sending a request with a missing/invalidated binding.
+- **Diff & Safe Default:** Highlights scheme downgrades (`https` -> `http`) and origin changes, displays Web3 network/contract context when applicable, shows only masked variable references (e.g. `{{API_TOKEN}}`), and defaults initial focus to `Cancel (keep protected)`.
+- **Uniform Policy Errors (`getUniformProtectedPolicyError`):** Protected environment/secret denials return a single fixed message (`PROTECTED_POLICY_DENIED`) regardless of variable existence or lock state to prevent membership-oracle probing.
+
+## Turn & Workspace Budgets (`budgets.ts`)
+
+| Budget Limit | Constant | Cap |
+| --- | --- | --- |
+| Per-turn tool attempts | `MAX_TURN_TOOL_ATTEMPTS` | 12 |
+| Per-turn committed changes | `MAX_TURN_COMMITTED_CHANGES` | 10 |
+| Per-turn UI transitions | `MAX_TURN_UI_TRANSITIONS` | 3 |
+| Per-turn new objects | `MAX_TURN_NEW_OBJECTS` | 5 |
+| Workspace rolling window (60s) attempts | `MAX_WORKSPACE_WINDOW_ATTEMPTS` | 30 |
+| Workspace rolling window (60s) changes | `MAX_WORKSPACE_WINDOW_COMMITTED_CHANGES` | 20 |
+| Workspace rolling window (60s) new objects | `MAX_WORKSPACE_WINDOW_NEW_OBJECTS` | 10 |
+
+Safe `Undo` (`TaskSummaryCard` + `evaluateUndo` in `undo.ts`) remains available per session even when AI quota is exhausted, and performs conflict detection before reverting any user-modified requests or collections.
+
+## User-Only Blocked-Action Shortcuts
+
+When an action is denied by policy (`BlockedReasonClass`), `BlockedActionCard` renders:
+
+- A `Not performed` badge, fixed app-owned safety reason, and manual guidance.
+- Up to **2** allowlisted shortcut buttons (`UserShortcutDestination`: `environment-manager`, `rpc-manager`, `agent-manager`, `workspace-manager`, `request-review`, `response-view`, `logs-view`, `credential-review`).
+- Click-time validation (`validateUserShortcutDispatch`) requiring a direct user gesture, matching `currentWorkspaceId`, and an existing `targetObjectId`. Stale shortcuts are disabled with an inline unavailability notice, and closing any opened manager restores focus without resuming inference.
+

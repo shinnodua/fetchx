@@ -1,5 +1,7 @@
 mod cli;
 mod http;
+mod mcp;
+mod mcp_host;
 mod models;
 mod types;
 
@@ -7,7 +9,12 @@ mod types;
 #[path = "test/mod.rs"]
 mod test;
 
-use types::{AiAgentChatInput, AiAgentChatOutput, LocalAiAgent, LocalAiAgentModel};
+pub(crate) use mcp_host::McpSessionManager;
+use types::{
+    LocalAiAgent, LocalAiAgentModel, McpSessionInfo, McpSessionTermination, McpTurnOutcome,
+    RevokeMcpScopeInput, RunMcpTurnInput, StartMcpSessionInput, StopMcpSessionInput,
+    SubmitMcpToolResultsInput,
+};
 
 #[tauri::command]
 pub(crate) fn discover_ai_agents() -> Vec<LocalAiAgent> {
@@ -15,21 +22,6 @@ pub(crate) fn discover_ai_agents() -> Vec<LocalAiAgent> {
         .into_iter()
         .chain(http::discover())
         .collect()
-}
-
-#[tauri::command]
-pub(crate) async fn chat_with_ai_agent(
-    input: AiAgentChatInput,
-) -> Result<AiAgentChatOutput, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        if input.agent_id.starts_with("cli:") {
-            cli::chat(&input.agent_id, input.model.as_deref(), &input.prompt)
-        } else {
-            http::chat(input)
-        }
-    })
-    .await
-    .map_err(|error| format!("The local agent task could not complete: {error}"))?
 }
 
 #[tauri::command]
@@ -45,4 +37,44 @@ pub(crate) async fn discover_ai_agent_models(
     })
     .await
     .map_err(|error| format!("The local agent model discovery task could not complete: {error}"))?
+}
+
+#[tauri::command]
+pub(crate) fn start_mcp_assistant_session(
+    state: tauri::State<'_, McpSessionManager>,
+    input: StartMcpSessionInput,
+) -> Result<McpSessionInfo, String> {
+    state.start_session(input)
+}
+
+#[tauri::command]
+pub(crate) async fn run_mcp_assistant_turn(
+    state: tauri::State<'_, McpSessionManager>,
+    input: RunMcpTurnInput,
+) -> Result<McpTurnOutcome, String> {
+    state.run_turn(input).await
+}
+
+#[tauri::command]
+pub(crate) async fn submit_mcp_assistant_tool_results(
+    state: tauri::State<'_, McpSessionManager>,
+    input: SubmitMcpToolResultsInput,
+) -> Result<McpTurnOutcome, String> {
+    state.submit_tool_results(input).await
+}
+
+#[tauri::command]
+pub(crate) fn stop_mcp_assistant_session(
+    state: tauri::State<'_, McpSessionManager>,
+    input: StopMcpSessionInput,
+) -> Result<McpSessionTermination, String> {
+    state.stop_session(input)
+}
+
+#[tauri::command]
+pub(crate) fn revoke_mcp_assistant_scope(
+    state: tauri::State<'_, McpSessionManager>,
+    input: RevokeMcpScopeInput,
+) -> Result<Vec<McpSessionTermination>, String> {
+    state.revoke_scope(input)
 }

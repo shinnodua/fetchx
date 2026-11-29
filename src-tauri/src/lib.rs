@@ -5,6 +5,7 @@ mod http;
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .manage(ai_agents::McpSessionManager::new())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_fs::init())
@@ -24,7 +25,11 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             ai_agents::discover_ai_agents,
             ai_agents::discover_ai_agent_models,
-            ai_agents::chat_with_ai_agent,
+            ai_agents::start_mcp_assistant_session,
+            ai_agents::run_mcp_assistant_turn,
+            ai_agents::submit_mcp_assistant_tool_results,
+            ai_agents::stop_mcp_assistant_session,
+            ai_agents::revoke_mcp_assistant_scope,
             github::credentials::save_github_credential,
             github::credentials::read_github_credential,
             github::credentials::remove_github_credential,

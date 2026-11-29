@@ -71,7 +71,6 @@ describe('platform utilities', () => {
 
   test('uses the desktop command names registered by the local-agent bridge', () => {
     expect(localAiAgentCommandNames).toEqual({
-      chat: 'chat_with_ai_agent',
       discover: 'discover_ai_agents',
       discoverModels: 'discover_ai_agent_models',
     });
@@ -85,6 +84,55 @@ describe('platform utilities', () => {
       }),
     ).rejects.toThrow(
       'Native HTTP requests are only available in the desktop app.',
+    );
+  });
+
+  test('registers exact MCP assistant Tauri command names and fails closed on web', async () => {
+    const {
+      mcpAssistantCommandNames,
+      startMcpAssistantSession,
+      runMcpAssistantTurn,
+      submitMcpAssistantToolResults,
+      stopMcpAssistantSession,
+      revokeMcpAssistantScope,
+    } = await import('../platform');
+
+    expect(mcpAssistantCommandNames).toEqual({
+      startSession: 'start_mcp_assistant_session',
+      runTurn: 'run_mcp_assistant_turn',
+      submitToolResults: 'submit_mcp_assistant_tool_results',
+      stopSession: 'stop_mcp_assistant_session',
+      revokeScope: 'revoke_mcp_assistant_scope',
+    });
+
+    await expect(
+      startMcpAssistantSession({ agentId: 'cli:codex', workspaceId: 'ws-1' }),
+    ).rejects.toThrow(
+      'MCP assistant sessions are only available in the desktop app.',
+    );
+    await expect(
+      runMcpAssistantTurn({ sessionId: 's-1', epoch: 1, prompt: 'hi' }),
+    ).rejects.toThrow(
+      'MCP assistant sessions are only available in the desktop app.',
+    );
+    await expect(
+      submitMcpAssistantToolResults({
+        sessionId: 's-1',
+        epoch: 1,
+        results: [],
+      }),
+    ).rejects.toThrow(
+      'MCP assistant sessions are only available in the desktop app.',
+    );
+    await expect(
+      stopMcpAssistantSession({ sessionId: 's-1', epoch: 1 }),
+    ).rejects.toThrow(
+      'MCP assistant sessions are only available in the desktop app.',
+    );
+    await expect(
+      revokeMcpAssistantScope({ workspaceId: 'ws-1' }),
+    ).rejects.toThrow(
+      'MCP assistant sessions are only available in the desktop app.',
     );
   });
 });

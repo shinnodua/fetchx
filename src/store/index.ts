@@ -32,5 +32,6 @@ export * from './cors/useCorsStore';
 export * from './environment/useEnvironmentStore';
 export * from './layout/useRequestPanelLayoutStore';
 export * from './rpc/useRpcStore';
+export * from './security/useCredentialBindingStore';
 export * from './workspace/useWorkspaceStore';
 export * from './workspace/workspaceIdentityActions';
