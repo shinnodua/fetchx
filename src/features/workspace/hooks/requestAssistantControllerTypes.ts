@@ -4,6 +4,7 @@ import type {
   LocalAiAgentModel,
 } from '../../../services/platform';
 import type { AiAssistantChatMessage } from '../../../store';
+import type { ControllerSecurityState } from '../../../store/assistant/controllerSecurityHandlers';
 import type { RequestItem } from '../types';
 import type { AiAgentStructuredResponse } from '../utils/aiAgentRequest';
 import type {
@@ -84,3 +85,18 @@ export interface RequestAssistantController {
   undoConflicts: readonly UndoConflict[];
   undoEntries: readonly UndoEntry[];
 }
+
+export const INITIAL_DIALOGS = { open: false, connect: false, clear: false };
+export const INITIAL_STATUS = {
+  connecting: false,
+  error: null as string | null,
+  sending: false,
+  stopping: false,
+};
+export const INITIAL_SECURITY: ControllerSecurityState = {
+  secretFindings: [],
+  blockedAction: null,
+  pendingDecisions: [],
+  undoEntries: [],
+  undoConflicts: [],
+};

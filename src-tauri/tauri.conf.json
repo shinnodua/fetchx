@@ -29,9 +29,7 @@
     "active": true,
     "createUpdaterArtifacts": true,
     "targets": "all",
-    "externalBin": [
-      "binaries/fetchx-mcp"
-    ],
+    "externalBin": ["binaries/fetchx-mcp"],
     "icon": [
       "icons/fetchx-32x32.png",
       "icons/fetchx-128x128.png",

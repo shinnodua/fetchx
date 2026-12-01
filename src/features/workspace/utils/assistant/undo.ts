@@ -186,34 +186,6 @@ function evaluatePatch(
       return null;
     }
 
-    case 'rename-collection': {
-      const collection = snapshot.collections.find(
-        (col) => col.id === patch.collectionId,
-      );
-      if (!collection) {
-        return {
-          patchKind: patch.kind,
-          objectId: patch.collectionId,
-          reason: 'target-missing',
-          message: 'Target collection no longer exists.',
-        };
-      }
-      const colRevision = snapshot.revisionsById[patch.collectionId];
-      if (
-        colRevision !== undefined &&
-        colRevision !== patch.expectedRevisionAfterCommand
-      ) {
-        return {
-          patchKind: patch.kind,
-          objectId: patch.collectionId,
-          reason: 'collection-modified-by-user',
-          message:
-            'Collection was modified after the assistant renamed it; preserving user work.',
-        };
-      }
-      return null;
-    }
-
     case 'remove-from-collection': {
       const collection = snapshot.collections.find(
         (col) => col.id === patch.collectionId,
@@ -248,34 +220,6 @@ function evaluatePatch(
           reason: 'request-modified-by-user',
           message:
             'Request was modified after being saved; preserving user edits.',
-        };
-      }
-      return null;
-    }
-
-    case 'rename-collection': {
-      const collection = snapshot.collections.find(
-        (col) => col.id === patch.collectionId,
-      );
-      if (!collection) {
-        return {
-          patchKind: patch.kind,
-          objectId: patch.collectionId,
-          reason: 'target-missing',
-          message: 'Target collection no longer exists.',
-        };
-      }
-      const colRevision = snapshot.revisionsById[patch.collectionId];
-      if (
-        colRevision !== undefined &&
-        colRevision !== patch.expectedRevisionAfterCommand
-      ) {
-        return {
-          patchKind: patch.kind,
-          objectId: patch.collectionId,
-          reason: 'collection-modified-by-user',
-          message:
-            'Collection was modified after the assistant renamed it; preserving user work.',
         };
       }
       return null;

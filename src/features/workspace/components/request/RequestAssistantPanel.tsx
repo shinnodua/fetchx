@@ -1,9 +1,8 @@
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { CloseIcon, SpinnerIcon } from '../../../../assets/svgs';
-import { Badge, Button, Select, Textarea } from '../../../../components';
+import { Badge, Button, Select } from '../../../../components';
 import {
   type AiAssistantChatMessage,
-  useEnvironmentStore,
   useWorkspaceStore,
 } from '../../../../store';
 import { cn } from '../../../../utils/cn';
@@ -14,14 +13,13 @@ import {
 } from '../../utils/assistant';
 import {
   BlockedActionCard,
-  DuplicatePickerCard,
   ScopeGrantBanner,
-  SecretPreflightBanner,
   StepProgressCard,
   TaskSummaryCard,
 } from './assistant';
 import { ExternalMcpActivityCard } from './ExternalMcpBridgeTab';
 import { getLocalAgentQualificationView } from './LocalAgentConnectionDialog';
+import { RequestAssistantComposer } from './RequestAssistantComposer';
 
 export const requestAssistantMessageClassName =
   'max-w-[88%] break-words rounded-2xl px-3 py-2 text-sm leading-6';
@@ -62,15 +60,29 @@ export function RequestAssistantPanel({
 }: RequestAssistantPanelProps) {
   const prefersReducedMotion = useReducedMotion();
   const {
-    agents, blockedAction, chatEndRef, clearSecretPreflightFindings,
-    composerState, composerValue, externalMcpBridge, handleClose, handleSend,
-    handleStop, handleUndo, isPanelVisible, isScopeGranted, isSending,
-    isStopping, messages, pendingDuplicateRequest, secretPreflightFindings,
-    selectedAgent, selectedAgentId, setComposerValue, undoConflicts, undoEntries,
+    agents,
+    blockedAction,
+    chatEndRef,
+    externalMcpBridge,
+    handleClose,
+    handleStop,
+    handleUndo,
+    isPanelVisible,
+    isScopeGranted,
+    isSending,
+    isStopping,
+    messages,
+    selectedAgent,
+    selectedAgentId,
+    undoConflicts,
+    undoEntries,
   } = controller;
   const bridgeStatus = externalMcpBridge?.bridgeStatus;
   const lastExternalActivity = externalMcpBridge?.lastExternalActivity ?? null;
-  const activeExternalActivity = lastExternalActivity?.workspaceId === activeWorkspaceId ? lastExternalActivity : null;
+  const activeExternalActivity =
+    lastExternalActivity?.workspaceId === activeWorkspaceId
+      ? lastExternalActivity
+      : null;
   const handleUndoLatest = () => {
     if (undoEntries[0]) handleUndo(undoEntries[0].undoId);
   };
@@ -126,7 +138,7 @@ export function RequestAssistantPanel({
                 disabled={
                   messages.length === 0 ||
                   isSending ||
-                  Boolean(pendingDuplicateRequest)
+                  Boolean(controller.pendingDuplicateRequest)
                 }
                 className="h-9 px-2 text-xs"
                 title="Clear chat history"
@@ -302,91 +314,7 @@ export function RequestAssistantPanel({
             <div ref={chatEndRef} />
           </div>
 
-          <div className="border-t border-primary-200/70 bg-secondary-50/55 p-4 dark:border-primary-800/60 dark:bg-secondary-900/15">
-            {secretPreflightFindings.length > 0 && (
-              <div className="mb-3">
-                <SecretPreflightBanner
-                  findings={secretPreflightFindings}
-                  onEditMessage={clearSecretPreflightFindings}
-                  onRemoveDetectedText={() => {
-                    setComposerValue('');
-                    clearSecretPreflightFindings();
-                  }}
-                  onReplaceWithPlaceholder={() => {
-                    setComposerValue('{{SECRET_TOKEN}}');
-                    clearSecretPreflightFindings();
-                  }}
-                  onOpenEnvironments={() =>
-                    useEnvironmentStore.getState().setManageEnvOpen(true)
-                  }
-                />
-              </div>
-            )}
-            {pendingDuplicateRequest && (
-              <div className="mb-3">
-                <DuplicatePickerCard
-                  options={[
-                    {
-                      id: pendingDuplicateRequest.existingRequest.id,
-                      name: pendingDuplicateRequest.existingRequest.name,
-                      methodOrKind:
-                        pendingDuplicateRequest.existingRequest.type,
-                      maskedTarget:
-                        pendingDuplicateRequest.existingRequest.target,
-                    },
-                  ]}
-                  selectedOptionId={pendingDuplicateRequest.existingRequest.id}
-                  onSelectOption={() => {}}
-                  onUpdateSelected={controller.handleUpdateDuplicateRequest}
-                  onCreateNew={controller.handleCreateDuplicateRequest}
-                  onCancel={controller.handleCreateDuplicateRequest}
-                />
-              </div>
-            )}
-            <Textarea
-              value={composerValue}
-              onChange={(event) => setComposerValue(event.target.value)}
-              disabled={composerState.disabled}
-              placeholder={
-                selectedAgent
-                  ? 'Ask to create, search, or open a request, e.g. “Find and open GitHub users.”'
-                  : 'Connect a local agent first.'
-              }
-              className="min-h-[88px] resize-none"
-              onKeyDown={(event) => {
-                if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
-                  event.preventDefault();
-                  void handleSend();
-                }
-              }}
-            />
-            <div className="mt-3 flex items-center justify-between gap-3">
-              <span aria-live="polite" className="text-xs text-foreground/45">
-                {composerState.status}
-              </span>
-              <div className="flex items-center gap-2">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  onClick={handleClose}
-                  className="h-10 px-3"
-                >
-                  Close
-                </Button>
-                <Button
-                  type="button"
-                  variant="primary"
-                  onClick={handleSend}
-                  disabled={
-                    composerState.disabled || !composerValue.trim() || isSending
-                  }
-                  isLoading={isSending}
-                >
-                  Send
-                </Button>
-              </div>
-            </div>
-          </div>
+          <RequestAssistantComposer controller={controller} />
         </motion.div>
       )}
     </AnimatePresence>

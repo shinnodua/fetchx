@@ -40,9 +40,10 @@ export const useAutoLoadAbi = (
   const activeRequestNetwork = activeRequest?.network;
   const activeRequestType = activeRequest?.type;
   const activeRequestName = activeRequest?.name;
+  const canAutoLoadAbi = shouldTriggerAutoLoadAbi(sideEffectContext);
 
   useEffect(() => {
-    if (!shouldTriggerAutoLoadAbi(sideEffectContext)) {
+    if (!canAutoLoadAbi) {
       return;
     }
     const network = activeRequestNetwork || '1';
@@ -138,5 +139,6 @@ export const useAutoLoadAbi = (
     updateActiveRequest,
     setAbiLoading,
     toast,
+    canAutoLoadAbi,
   ]);
 };
