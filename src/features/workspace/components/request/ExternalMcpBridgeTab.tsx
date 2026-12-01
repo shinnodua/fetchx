@@ -15,13 +15,29 @@ import {
   Card,
   Input,
   Switch,
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
 } from '../../../../components';
 import type { ExternalMcpBridgeStatus } from '../../../../services/platform';
-import type { ExternalMcpActivity } from '../../hooks/useExternalMcpBridge';
+import {
+  type CopySnippetTarget,
+  ExternalMcpClientConfigCard,
+} from './ExternalMcpClientConfigCard';
+import {
+  buildCodexConfigSnippet,
+  buildGenericMcpHttpJsonSnippet,
+  buildGenericMcpJsonSnippet,
+  maskBearerToken,
+} from './externalMcpSnippets';
+
+export {
+  ExternalMcpActivityCard,
+  type ExternalMcpActivityCardProps,
+} from './ExternalMcpActivityCard';
+export {
+  buildCodexConfigSnippet,
+  buildGenericMcpHttpJsonSnippet,
+  buildGenericMcpJsonSnippet,
+  maskBearerToken,
+};
 
 export interface ExternalMcpBridgeTabProps {
   isDesktop: boolean;
@@ -35,60 +51,6 @@ export interface ExternalMcpBridgeTabProps {
   onDisableBridge: () => void;
   onRotateToken: () => void;
   defaultClientTab?: 'codex' | 'generic';
-}
-
-export function maskBearerToken(token: string | null): string {
-  if (!token) return '••••••••••••';
-  const tail = token.length > 4 ? token.slice(-4) : token;
-  return `••••••••••••${tail}`;
-}
-
-export function buildCodexConfigSnippet(params: {
-  port: number | null;
-  token: string | null;
-  revealToken: boolean;
-}): string {
-  const portLabel = params.port ?? '<port>';
-  const tokenValue = params.revealToken
-    ? (params.token ?? '<token>')
-    : maskBearerToken(params.token);
-  return `[mcp_servers.fetchx]\nurl = "http://127.0.0.1:${portLabel}/mcp"\nbearer_token_env_var = "FETCHX_MCP_TOKEN"\n# Or inline HTTP header if not using an env var:\n# http_headers = { Authorization = "Bearer ${tokenValue}" }`;
-}
-
-export function buildGenericMcpJsonSnippet(params: {
-  fetchxMcpCommandPath: string | null;
-}): string {
-  const commandPath = params.fetchxMcpCommandPath || 'fetchx-mcp';
-  return JSON.stringify(
-    { mcpServers: { fetchx: { command: commandPath } } },
-    null,
-    2,
-  );
-}
-
-export function buildGenericMcpHttpJsonSnippet(params: {
-  endpointUrl: string;
-  token: string | null;
-  revealToken: boolean;
-}): string {
-  const tokenValue = params.revealToken
-    ? (params.token ?? '<token>')
-    : maskBearerToken(params.token);
-  return JSON.stringify(
-    {
-      mcpServers: {
-        fetchx: {
-          serverUrl: params.endpointUrl,
-          headers: {
-            Authorization: `Bearer ${tokenValue}`,
-            'Content-Type': 'application/json',
-          },
-        },
-      },
-    },
-    null,
-    2,
-  );
 }
 
 export const ExternalMcpBridgeTab: React.FC<ExternalMcpBridgeTabProps> = ({
@@ -136,13 +98,9 @@ export const ExternalMcpBridgeTab: React.FC<ExternalMcpBridgeTabProps> = ({
   const tokenInputValue = isTokenRevealed
     ? (bridgeStatus.token ?? '')
     : maskBearerToken(bridgeStatus.token);
-  const snippetBoxClass =
-    'max-w-full overflow-x-auto rounded-xl border border-foreground/10 bg-foreground/[0.03] p-3 font-mono text-xs leading-5 text-foreground';
 
-  const handleCopy = (
-    target: 'token' | 'codex' | 'url' | 'generic' | 'generic-http',
-  ) => {
-    const map: Record<typeof target, [string | null, string]> = {
+  const handleCopy = (target: CopySnippetTarget) => {
+    const map: Record<CopySnippetTarget, [string | null, string]> = {
       token: [bridgeStatus.token, 'Bearer token copied'],
       url: [endpointUrl, 'Endpoint URL copied'],
       codex: [
@@ -276,14 +234,7 @@ export const ExternalMcpBridgeTab: React.FC<ExternalMcpBridgeTabProps> = ({
                 variant="outline"
                 size="sm"
                 disabled={!isEnabled || !bridgeStatus.token}
-                onClick={() =>
-                  bridgeStatus.token &&
-                  void copyValue(
-                    'token',
-                    bridgeStatus.token,
-                    'Bearer token copied',
-                  )
-                }
+                onClick={() => handleCopy('token')}
               >
                 {copiedTarget === 'token' ? (
                   <CheckIcon title="Copied" className="mr-1 h-3.5 w-3.5" />
@@ -317,125 +268,16 @@ export const ExternalMcpBridgeTab: React.FC<ExternalMcpBridgeTabProps> = ({
         )}
       </Card>
 
-      <Card className="space-y-3 border-foreground/10 p-4">
-        <h3 className="text-sm font-medium text-foreground">
-          Client Configuration
-        </h3>
-        <Tabs defaultValue={defaultClientTab}>
-          <TabsList className="mb-3">
-            <TabsTrigger value="codex">
-              Codex (~/.codex/config.toml)
-            </TabsTrigger>
-            <TabsTrigger value="generic">Generic MCP</TabsTrigger>
-          </TabsList>
-          <TabsContent value="codex" className="space-y-3">
-            <p className="text-xs text-foreground/65">
-              Add this block to ~/.codex/config.toml to connect Codex CLI to
-              Fetchx Desktop.
-            </p>
-            <pre className={snippetBoxClass}>
-              {buildCodexConfigSnippet({
-                port: bridgeStatus.port,
-                token: bridgeStatus.token,
-                revealToken: isTokenRevealed,
-              })}
-            </pre>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <Button
-                type="button"
-                variant="primary"
-                size="sm"
-                disabled={!isDesktop || !isEnabled}
-                onClick={() => handleCopy('codex')}
-              >
-                {copiedTarget === 'codex' ? 'Copied!' : 'Copy config.toml'}
-              </Button>
-              <span className="text-xs text-foreground/55">
-                Binding: 127.0.0.1:{bridgeStatus.port ?? '<port>'} (localhost
-                only)
-              </span>
-            </div>
-          </TabsContent>
-          <TabsContent value="generic" className="space-y-3">
-            <div className="space-y-1.5">
-              <div className="flex items-center gap-2">
-                <div className="min-w-0 flex-1">
-                  <Input
-                    density="sm"
-                    readOnly
-                    value={endpointUrl}
-                    aria-label="MCP HTTP endpoint URL"
-                    className="font-mono text-xs"
-                  />
-                </div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={!isDesktop || !isEnabled}
-                  onClick={() => handleCopy('url')}
-                  className="shrink-0"
-                >
-                  {copiedTarget === 'url' ? 'Copied' : 'Copy URL'}
-                </Button>
-              </div>
-              <p className="text-xs text-foreground/55">
-                Send header Authorization: Bearer &lt;token&gt;
-              </p>
-            </div>
-            <div className="space-y-2">
-              <p className="text-xs text-foreground/65">
-                HTTP MCP config (for clients using serverUrl and headers):
-              </p>
-              <pre className={snippetBoxClass}>
-                {buildGenericMcpHttpJsonSnippet({
-                  endpointUrl,
-                  token: bridgeStatus.token,
-                  revealToken: isTokenRevealed,
-                })}
-              </pre>
-              <Button
-                type="button"
-                variant="primary"
-                size="sm"
-                disabled={!isDesktop || !isEnabled}
-                onClick={() => handleCopy('generic-http')}
-              >
-                {copiedTarget === 'generic-http'
-                  ? 'Copied!'
-                  : 'Copy HTTP MCP JSON'}
-              </Button>
-            </div>
-            <div className="space-y-2 border-t border-foreground/10 pt-3">
-              <p className="text-xs text-foreground/65">
-                Stdio bridge config (auto-reads ~/.fetchx/mcp-bridge.json):
-              </p>
-              {!bridgeStatus.fetchxMcpCommandPath && (
-                <p className="text-xs text-destructive">
-                  fetchx-mcp binary was not found on this machine. Use the HTTP
-                  MCP config above, or build/install fetchx-mcp first.
-                </p>
-              )}
-              <pre className={snippetBoxClass}>
-                {buildGenericMcpJsonSnippet({
-                  fetchxMcpCommandPath: bridgeStatus.fetchxMcpCommandPath,
-                })}
-              </pre>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={
-                  !isDesktop || !isEnabled || !bridgeStatus.fetchxMcpCommandPath
-                }
-                onClick={() => handleCopy('generic')}
-              >
-                {copiedTarget === 'generic' ? 'Copied!' : 'Copy Stdio MCP JSON'}
-              </Button>
-            </div>
-          </TabsContent>
-        </Tabs>
-      </Card>
+      <ExternalMcpClientConfigCard
+        isDesktop={isDesktop}
+        isEnabled={isEnabled}
+        isTokenRevealed={isTokenRevealed}
+        endpointUrl={endpointUrl}
+        bridgeStatus={bridgeStatus}
+        copiedTarget={copiedTarget}
+        defaultClientTab={defaultClientTab}
+        onCopy={handleCopy}
+      />
 
       <Alert
         title="Scoped workspace permissions (P0_TOOLS only)"
@@ -456,57 +298,3 @@ export const ExternalMcpBridgeTab: React.FC<ExternalMcpBridgeTabProps> = ({
     </div>
   );
 };
-
-export interface ExternalMcpActivityCardProps {
-  activity: ExternalMcpActivity;
-  canOpenObject: boolean;
-  canUndo: boolean;
-  onOpenObject: (objectId: string) => void;
-  onUndo: () => void;
-  onDismiss: () => void;
-}
-
-export const ExternalMcpActivityCard: React.FC<
-  ExternalMcpActivityCardProps
-> = ({ activity, canOpenObject, canUndo, onOpenObject, onUndo, onDismiss }) => (
-  <Card className="space-y-2 border-primary-200/70 bg-background/85 p-3 text-xs dark:border-primary-800/60">
-    <div className="flex items-center justify-between gap-2">
-      <Badge variant="secondary">External MCP</Badge>
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        onClick={onDismiss}
-        className="h-6 px-2 text-xs"
-      >
-        Dismiss
-      </Button>
-    </div>
-    <p className="font-medium text-foreground">
-      {activity.toolName} • {activity.safeMessage}
-    </p>
-    {activity.mutationCount > 0 && (
-      <p className="text-foreground/60">
-        {activity.mutationCount} workspace{' '}
-        {activity.mutationCount === 1 ? 'change' : 'changes'}
-      </p>
-    )}
-    <div className="flex flex-wrap gap-2">
-      {canOpenObject && activity.objectId && (
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          onClick={() => activity.objectId && onOpenObject(activity.objectId)}
-        >
-          Open
-        </Button>
-      )}
-      {activity.mutationCount > 0 && canUndo && (
-        <Button type="button" variant="outline" size="sm" onClick={onUndo}>
-          Undo external change
-        </Button>
-      )}
-    </div>
-  </Card>
-);
