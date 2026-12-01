@@ -16,6 +16,9 @@ import type {
   UserShortcutDispatchResult,
 } from '../utils/assistant';
 import type { getRequestAssistantComposerState } from '../utils/localAiAgent';
+import type { UseExternalMcpBridgeResult } from './useExternalMcpBridge';
+
+export type LocalAgentConnectTab = 'local-agents' | 'external-mcp';
 
 export interface PendingDuplicateRequest {
   existingRequest: RequestItem;
@@ -29,9 +32,11 @@ export interface RequestAssistantController {
   clearSecretPreflightFindings: () => void;
   composerState: ReturnType<typeof getRequestAssistantComposerState>;
   composerValue: string;
+  connectDialogTab: LocalAgentConnectTab;
   connectionError: string | null;
   dismissBlockedAction: () => void;
   dismissUndoConflicts: () => void;
+  externalMcpBridge: UseExternalMcpBridgeResult;
   grantWorkspaceScope: () => void;
   handleClearChatHistory: () => void;
   handleClose: () => void;
@@ -42,6 +47,7 @@ export interface RequestAssistantController {
   ) => UserShortcutDispatchResult;
   handleOpenAssistant: () => void;
   handleOpenConnectDialog: () => void;
+  handleOpenExternalMcpTab: () => void;
   handleSelectAgent: (agentId: string) => void;
   handleSend: () => Promise<void>;
   handleStop: () => Promise<void>;
@@ -70,6 +76,7 @@ export interface RequestAssistantController {
   selectedAgentId: string;
   selectedModelId: string;
   setComposerValue: (value: string) => void;
+  setConnectDialogTab: (tab: LocalAgentConnectTab) => void;
   setIsClearHistoryDialogOpen: (isOpen: boolean) => void;
   setIsConnectDialogOpen: (isOpen: boolean) => void;
   setSelectedAgentId: (agentId: string) => void;

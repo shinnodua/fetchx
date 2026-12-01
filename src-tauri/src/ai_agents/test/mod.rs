@@ -1,5 +1,6 @@
 use super::{cli, http, models};
 
+mod mcp_bridge_tests;
 mod mcp_tests;
 
 #[test]

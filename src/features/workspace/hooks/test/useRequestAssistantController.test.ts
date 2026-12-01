@@ -583,9 +583,7 @@ describe('RequestAssistantController lifecycle', () => {
 
   test('collections.rename renames collection by name and supports safe Undo', () => {
     useWorkspaceStore.setState({
-      collections: [
-        { id: 'col-new', name: 'New Collection', requests: [] },
-      ],
+      collections: [{ id: 'col-new', name: 'New Collection', requests: [] }],
       drafts: {},
       tabs: [],
       activeTabId: '',

@@ -2,7 +2,7 @@ use super::super::mcp::{
     JsonRpcId, JsonRpcRequest, McpServer, JSONRPC_INVALID_PARAMS, JSONRPC_INVALID_REQUEST,
     JSONRPC_METHOD_NOT_FOUND, JSONRPC_PARSE_ERROR, MAX_ARRAY_LEN, MAX_JSON_DEPTH,
     MAX_STRING_BYTES, MAX_TASK_OUTPUT_BYTES, MAX_TOOL_RESULT_BYTES, MCP_PROTOCOL_VERSION,
-    P0_TOOLS,
+    MCP_TOOL_NAMES,
 };
 use super::super::mcp_host::{
     qualify_agent, McpSessionManager, CLI_REJECTED_ERROR, MAX_INPUT_CHARS,
@@ -232,8 +232,28 @@ fn mcp_server_lists_exact_p0_tools_and_rejects_forbidden_or_unknown() {
         .collect::<Vec<_>>();
     assert_eq!(
         tools,
-        P0_TOOLS.iter().map(|s| (*s).to_string()).collect::<Vec<_>>()
+        MCP_TOOL_NAMES
+            .iter()
+            .map(|s| (*s).to_string())
+            .collect::<Vec<_>>()
     );
+
+    // Underscore and dotted names both validate and normalize to canonical dotted name
+    for alias in ["ui_get_context", "ui.get_context"] {
+        let resp = server
+            .handle_request(JsonRpcRequest {
+                jsonrpc: "2.0".to_string(),
+                id: Some(JsonRpcId::Number(13)),
+                method: "tools/call".to_string(),
+                params: Some(json!({
+                    "name": alias,
+                    "arguments": {}
+                })),
+            })
+            .unwrap();
+        assert!(resp.error.is_none());
+        assert_eq!(resp.result.unwrap()["tool"], "ui.get_context");
+    }
 
     for forbidden in [
         "environment.get",
@@ -628,4 +648,95 @@ fn stop_cancels_in_flight_inference_under_one_second_and_rejects_stale_epoch() {
     assert_eq!(revoked.len(), 1);
     assert_eq!(revoked[0].session_id, s2.session_id);
     assert_eq!(revoked[0].status, "revoked");
+}
+
+#[test]
+fn mcp_server_accepts_extended_initialize_fields_and_supported_versions() {
+    let mut server = McpServer::new();
+    let init_resp = server
+        .handle_request(JsonRpcRequest {
+            jsonrpc: "2.0".to_string(),
+            id: Some(JsonRpcId::Number(1)),
+            method: "initialize".to_string(),
+            params: Some(json!({
+                "_meta": { "progressToken": "init-1" },
+                "protocolVersion": "2025-06-18",
+                "capabilities": {
+                    "roots": { "listChanged": true },
+                    "elicitation": {},
+                    "experimental": { "custom": true }
+                },
+                "clientInfo": {
+                    "name": "antigravity",
+                    "version": "1.0.0",
+                    "title": "Antigravity Client"
+                }
+            })),
+        })
+        .unwrap();
+
+    assert!(init_resp.error.is_none());
+    let result = init_resp.result.unwrap();
+    assert_eq!(result["protocolVersion"], "2025-06-18");
+}
+
+#[test]
+fn mcp_server_handles_ping_reinitialize_and_array_items_schema() {
+    let mut server = initialized_server();
+
+    // ping returns empty object
+    let ping_resp = server
+        .handle_request(JsonRpcRequest {
+            jsonrpc: "2.0".to_string(),
+            id: Some(JsonRpcId::Number(99)),
+            method: "ping".to_string(),
+            params: None,
+        })
+        .unwrap();
+    assert!(ping_resp.error.is_none());
+    assert_eq!(ping_resp.result.unwrap(), json!({}));
+
+    // Re-initialize keeps server initialized for concurrent clients
+    let reinit = server
+        .handle_request(JsonRpcRequest {
+            jsonrpc: "2.0".to_string(),
+            id: Some(JsonRpcId::Number(100)),
+            method: "initialize".to_string(),
+            params: Some(json!({
+                "protocolVersion": MCP_PROTOCOL_VERSION,
+                "capabilities": {},
+                "clientInfo": { "name": "second-client", "version": "1.0.0" }
+            })),
+        })
+        .unwrap();
+    assert!(reinit.error.is_none());
+
+    let list_resp = server
+        .handle_request(JsonRpcRequest {
+            jsonrpc: "2.0".to_string(),
+            id: Some(JsonRpcId::Number(101)),
+            method: "tools/list".to_string(),
+            params: Some(json!({})),
+        })
+        .unwrap();
+    assert!(list_resp.error.is_none());
+
+    let tools = list_resp.result.unwrap()["tools"]
+        .as_array()
+        .unwrap()
+        .clone();
+    for tool_name in ["requests_create_draft", "requests_patch_draft"] {
+        let tool = tools
+            .iter()
+            .find(|t| t["name"] == tool_name)
+            .expect("tool should exist");
+        for field in ["headers", "queryParams"] {
+            let prop = &tool["inputSchema"]["properties"][field];
+            assert_eq!(prop["type"], "array");
+            assert!(
+                prop["items"].is_object(),
+                "{tool_name}.{field} must define items schema"
+            );
+        }
+    }
 }

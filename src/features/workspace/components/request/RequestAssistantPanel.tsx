@@ -1,5 +1,5 @@
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { SpinnerIcon } from '../../../../assets/svgs';
+import { CloseIcon, SpinnerIcon } from '../../../../assets/svgs';
 import { Badge, Button, Select, Textarea } from '../../../../components';
 import {
   type AiAssistantChatMessage,
@@ -20,6 +20,7 @@ import {
   StepProgressCard,
   TaskSummaryCard,
 } from './assistant';
+import { ExternalMcpActivityCard } from './ExternalMcpBridgeTab';
 import { getLocalAgentQualificationView } from './LocalAgentConnectionDialog';
 
 export const requestAssistantMessageClassName =
@@ -61,35 +62,18 @@ export function RequestAssistantPanel({
 }: RequestAssistantPanelProps) {
   const prefersReducedMotion = useReducedMotion();
   const {
-    agents,
-    blockedAction,
-    chatEndRef,
-    clearSecretPreflightFindings,
-    composerState,
-    composerValue,
-    handleClose,
-    handleSend,
-    handleStop,
-    handleUndo,
-    isPanelVisible,
-    isScopeGranted,
-    isSending,
-    isStopping,
-    messages,
-    pendingDuplicateRequest,
-    secretPreflightFindings,
-    selectedAgent,
-    selectedAgentId,
-    setComposerValue,
-    undoConflicts,
-    undoEntries,
+    agents, blockedAction, chatEndRef, clearSecretPreflightFindings,
+    composerState, composerValue, externalMcpBridge, handleClose, handleSend,
+    handleStop, handleUndo, isPanelVisible, isScopeGranted, isSending,
+    isStopping, messages, pendingDuplicateRequest, secretPreflightFindings,
+    selectedAgent, selectedAgentId, setComposerValue, undoConflicts, undoEntries,
   } = controller;
-
+  const bridgeStatus = externalMcpBridge?.bridgeStatus;
+  const lastExternalActivity = externalMcpBridge?.lastExternalActivity ?? null;
+  const activeExternalActivity = lastExternalActivity?.workspaceId === activeWorkspaceId ? lastExternalActivity : null;
   const handleUndoLatest = () => {
-    const latest = undoEntries[0];
-    if (latest) handleUndo(latest.undoId);
+    if (undoEntries[0]) handleUndo(undoEntries[0].undoId);
   };
-
   const agentQualification = selectedAgent
     ? getLocalAgentQualificationView(selectedAgent)
     : null;
@@ -108,13 +92,25 @@ export function RequestAssistantPanel({
         >
           <div className="flex items-start justify-between gap-3 border-b border-primary-200/70 bg-primary-100/45 p-4 dark:border-primary-800/60 dark:bg-primary-900/30">
             <div className="min-w-0 space-y-1">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <h2 className="truncate text-sm font-semibold">
                   Request Assistant
                 </h2>
                 <Badge variant={selectedAgent ? 'secondary' : 'ghost'}>
                   {selectedAgent ? 'Connected' : 'Offline'}
                 </Badge>
+                {bridgeStatus?.enabled && bridgeStatus.port && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={controller.handleOpenExternalMcpTab}
+                    className="h-6 shrink-0 border border-secondary-500/30 bg-secondary-500/10 px-2 text-[11px] text-secondary-700 dark:text-secondary-300"
+                    title="Manage External MCP Bridge"
+                  >
+                    MCP :{bridgeStatus.port}
+                  </Button>
+                )}
               </div>
               <p className="text-xs leading-5 text-foreground/55">
                 Create requests and collections, search saved requests, or open
@@ -146,13 +142,10 @@ export function RequestAssistantPanel({
                 title="Close request assistant"
                 aria-label="Close request assistant"
               >
-                <span
-                  aria-hidden="true"
-                  className="relative block h-4 w-4 text-foreground"
-                >
-                  <span className="absolute left-1/2 top-1/2 h-0.5 w-4 -translate-x-1/2 -translate-y-1/2 rotate-45 rounded-full bg-current" />
-                  <span className="absolute left-1/2 top-1/2 h-0.5 w-4 -translate-x-1/2 -translate-y-1/2 -rotate-45 rounded-full bg-current" />
-                </span>
+                <CloseIcon
+                  title="Close request assistant"
+                  className="h-4 w-4"
+                />
               </Button>
             </div>
           </div>
@@ -222,6 +215,24 @@ export function RequestAssistantPanel({
                 }}
               />
             )}
+            {activeExternalActivity && (
+              <ExternalMcpActivityCard
+                activity={activeExternalActivity}
+                canOpenObject={Boolean(
+                  activeExternalActivity.objectId &&
+                    knownObjectIds.has(activeExternalActivity.objectId),
+                )}
+                canUndo={undoEntries.length > 0}
+                onOpenObject={(objectId) =>
+                  useWorkspaceStore.getState().openTab(objectId)
+                }
+                onUndo={handleUndoLatest}
+                onDismiss={
+                  externalMcpBridge?.dismissExternalActivity ??
+                  (() => undefined)
+                }
+              />
+            )}
             {(isSending || isStopping) && (
               <StepProgressCard
                 title="Assistant turn"
@@ -233,39 +244,33 @@ export function RequestAssistantPanel({
                 }}
               />
             )}
-            {messages.map((message) => (
-              <div
-                key={message.id}
-                role={
-                  isRequestAssistantWorkingMessage(message)
-                    ? 'status'
-                    : undefined
-                }
-                aria-live={
-                  isRequestAssistantWorkingMessage(message)
-                    ? 'polite'
-                    : undefined
-                }
-                className={cn(
-                  requestAssistantMessageClassName,
-                  isRequestAssistantWorkingMessage(message) &&
-                    'flex items-center gap-2',
-                  message.role === 'user'
-                    ? 'ml-auto bg-primary-500 text-white'
-                    : message.role === 'assistant'
-                      ? 'bg-secondary-50 text-secondary-900 dark:bg-secondary-900/30 dark:text-secondary-100'
-                      : 'bg-foreground/[0.04] text-foreground/65',
-                )}
-              >
-                {isRequestAssistantWorkingMessage(message) && (
-                  <SpinnerIcon
-                    title="Working"
-                    className="h-4 w-4 shrink-0 animate-spin text-secondary-600 motion-reduce:animate-none dark:text-secondary-300"
-                  />
-                )}
-                <span>{message.content}</span>
-              </div>
-            ))}
+            {messages.map((message) => {
+              const isWorking = isRequestAssistantWorkingMessage(message);
+              return (
+                <div
+                  key={message.id}
+                  role={isWorking ? 'status' : undefined}
+                  aria-live={isWorking ? 'polite' : undefined}
+                  className={cn(
+                    requestAssistantMessageClassName,
+                    isWorking && 'flex items-center gap-2',
+                    message.role === 'user'
+                      ? 'ml-auto bg-primary-500 text-white'
+                      : message.role === 'assistant'
+                        ? 'bg-secondary-50 text-secondary-900 dark:bg-secondary-900/30 dark:text-secondary-100'
+                        : 'bg-foreground/[0.04] text-foreground/65',
+                  )}
+                >
+                  {isWorking && (
+                    <SpinnerIcon
+                      title="Working"
+                      className="h-4 w-4 shrink-0 animate-spin text-secondary-600 motion-reduce:animate-none dark:text-secondary-300"
+                    />
+                  )}
+                  <span>{message.content}</span>
+                </div>
+              );
+            })}
             {blockedAction && (
               <BlockedActionCard
                 action={blockedAction}

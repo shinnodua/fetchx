@@ -571,6 +571,13 @@ impl McpSessionManager {
                             ));
                         }
 
+                        let canonical_tool_name = rpc_response
+                            .result
+                            .as_ref()
+                            .and_then(|r| r.get("tool"))
+                            .and_then(Value::as_str)
+                            .unwrap_or(&raw.name)
+                            .to_string();
                         let normalized_args = rpc_response
                             .result
                             .and_then(|r| r.get("arguments").cloned())
@@ -592,7 +599,7 @@ impl McpSessionManager {
                         validated_calls.push(ValidatedMcpToolCall {
                             call_id: raw.call_id,
                             operation_id,
-                            name: raw.name,
+                            name: canonical_tool_name,
                             arguments: normalized_args,
                         });
                     }

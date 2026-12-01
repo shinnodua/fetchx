@@ -199,3 +199,35 @@ pub(crate) struct McpSessionTermination {
     pub(crate) status: String,
     pub(crate) stopped_within_ms: u128,
 }
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ExternalMcpBridgeStatus {
+    pub(crate) enabled: bool,
+    pub(crate) port: Option<u16>,
+    pub(crate) endpoint_url: Option<String>,
+    pub(crate) token: Option<String>,
+    pub(crate) mcp_bridge_config_path: Option<String>,
+    pub(crate) fetchx_mcp_command_path: Option<String>,
+    pub(crate) last_error: Option<String>,
+    pub(crate) epoch: u64,
+    pub(crate) protocol_version: String,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ExternalMcpToolCallEvent {
+    pub(crate) request_id: String,
+    pub(crate) operation_id: String,
+    pub(crate) name: String,
+    pub(crate) arguments: Value,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct SubmitExternalMcpToolResultInput {
+    pub(crate) request_id: String,
+    #[serde(default)]
+    pub(crate) is_error: bool,
+    pub(crate) content: Value,
+}

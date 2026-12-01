@@ -3,6 +3,12 @@ use serde_json::{json, Value};
 use std::collections::HashSet;
 
 pub(crate) const MCP_PROTOCOL_VERSION: &str = "2025-11-25";
+pub(crate) const SUPPORTED_MCP_PROTOCOL_VERSIONS: &[&str] = &[
+    "2025-11-25",
+    "2025-06-18",
+    "2025-03-26",
+    "2024-11-05",
+];
 pub(crate) const MAX_JSON_DEPTH: usize = 8;
 pub(crate) const MAX_STRING_BYTES: usize = 16_384;
 pub(crate) const MAX_SHORT_STRING_BYTES: usize = 256;
@@ -33,6 +39,46 @@ pub(crate) const P0_TOOLS: &[&str] = &[
     "ui.show_logs",
     "ui.show_search",
 ];
+
+#[cfg(test)]
+pub(crate) const MCP_TOOL_NAMES: &[&str] = &[
+    "ui_get_context",
+    "collections_list",
+    "requests_search",
+    "requests_open",
+    "requests_create_draft",
+    "requests_patch_draft",
+    "requests_import_curl",
+    "collections_create",
+    "collections_rename",
+    "requests_save_to_collection",
+    "ui_show_request_section",
+    "ui_show_response",
+    "ui_show_logs",
+    "ui_show_search",
+];
+
+pub(crate) fn canonical_tool_name(name: &str) -> Option<&'static str> {
+    match name {
+        "ui.get_context" | "ui_get_context" => Some("ui.get_context"),
+        "collections.list" | "collections_list" => Some("collections.list"),
+        "requests.search" | "requests_search" => Some("requests.search"),
+        "requests.open" | "requests_open" => Some("requests.open"),
+        "requests.create_draft" | "requests_create_draft" => Some("requests.create_draft"),
+        "requests.patch_draft" | "requests_patch_draft" => Some("requests.patch_draft"),
+        "requests.import_curl" | "requests_import_curl" => Some("requests.import_curl"),
+        "collections.create" | "collections_create" => Some("collections.create"),
+        "collections.rename" | "collections_rename" => Some("collections.rename"),
+        "requests.save_to_collection" | "requests_save_to_collection" => {
+            Some("requests.save_to_collection")
+        }
+        "ui.show_request_section" | "ui_show_request_section" => Some("ui.show_request_section"),
+        "ui.show_response" | "ui_show_response" => Some("ui.show_response"),
+        "ui.show_logs" | "ui_show_logs" => Some("ui.show_logs"),
+        "ui.show_search" | "ui_show_search" => Some("ui.show_search"),
+        _ => None,
+    }
+}
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq, Hash)]
 #[serde(untagged)]
@@ -72,16 +118,17 @@ pub(crate) struct JsonRpcError {
 }
 
 #[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(rename_all = "camelCase")]
 struct InitializeParams {
     protocol_version: String,
+    #[serde(default)]
     #[allow(dead_code)]
     capabilities: ClientCapabilities,
     client_info: ClientInfo,
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct ClientCapabilities {
     #[serde(default)]
     #[allow(dead_code)]
@@ -92,14 +139,14 @@ struct ClientCapabilities {
 }
 
 #[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(rename_all = "camelCase")]
 struct ClientInfo {
     name: String,
     version: String,
 }
 
 #[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(rename_all = "camelCase")]
 struct ToolsListParams {
     #[serde(default)]
     #[allow(dead_code)]
@@ -107,7 +154,7 @@ struct ToolsListParams {
 }
 
 #[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(rename_all = "camelCase")]
 struct ToolsCallParams {
     name: String,
     #[serde(default = "default_empty_object")]
@@ -119,7 +166,7 @@ fn default_empty_object() -> Value {
 }
 
 #[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(rename_all = "camelCase")]
 struct CancelledParams {
     request_id: JsonRpcId,
     #[serde(default)]
@@ -332,7 +379,7 @@ impl McpServer {
         self.cancelled_requests.contains(id)
     }
 
-    pub(crate) fn record_tool_output_bytes(&mut self, output: &Value) -> Result<(), JsonRpcError> {
+    pub(crate) fn validate_tool_output_size(output: &Value) -> Result<usize, JsonRpcError> {
         let serialized_len = serde_json::to_vec(output)
             .map(|bytes| bytes.len())
             .unwrap_or(MAX_TOOL_RESULT_BYTES + 1);
@@ -343,6 +390,11 @@ impl McpServer {
                 data: None,
             });
         }
+        Ok(serialized_len)
+    }
+
+    pub(crate) fn record_tool_output_bytes(&mut self, output: &Value) -> Result<(), JsonRpcError> {
+        let serialized_len = Self::validate_tool_output_size(output)?;
         if self.total_output_bytes.saturating_add(serialized_len) > MAX_TASK_OUTPUT_BYTES {
             return Err(JsonRpcError {
                 code: JSONRPC_INTERNAL_ERROR,
@@ -389,7 +441,7 @@ impl McpServer {
         }
 
         if let Some(id) = &req.id {
-            if self.cancelled_requests.contains(id) {
+            if self.cancelled_requests.remove(id) {
                 return Some(Self::error_response(
                     req.id,
                     JSONRPC_INTERNAL_ERROR,
@@ -400,6 +452,7 @@ impl McpServer {
 
         match req.method.as_str() {
             "initialize" => Some(self.handle_initialize(req.id, req.params)),
+            "ping" => Some(Self::ok_response(req.id, json!({}))),
             "notifications/initialized" => {
                 if self.state == LifecycleState::Initializing {
                     self.state = LifecycleState::Initialized;
@@ -448,18 +501,21 @@ impl McpServer {
                 "Invalid clientInfo in initialize params.",
             );
         }
-        if parsed.protocol_version != MCP_PROTOCOL_VERSION {
+        if !SUPPORTED_MCP_PROTOCOL_VERSIONS.contains(&parsed.protocol_version.as_str()) {
             return Self::error_response(
                 id,
                 JSONRPC_INVALID_PARAMS,
-                "Unsupported MCP protocolVersion; expected 2025-11-25.",
+                "Unsupported MCP protocolVersion.",
             );
         }
-        self.state = LifecycleState::Initializing;
+        if self.state != LifecycleState::Initialized {
+            self.state = LifecycleState::Initializing;
+        }
+        self.cancelled_requests.clear();
         Self::ok_response(
             id,
             json!({
-                "protocolVersion": MCP_PROTOCOL_VERSION,
+                "protocolVersion": parsed.protocol_version,
                 "capabilities": {
                     "tools": {
                         "listChanged": false
@@ -516,14 +572,17 @@ impl McpServer {
         };
 
         match validate_tool_call(&parsed.name, parsed.arguments) {
-            Ok(normalized_args) => Self::ok_response(
-                id,
-                json!({
-                    "validated": true,
-                    "tool": parsed.name,
-                    "arguments": normalized_args,
-                }),
-            ),
+            Ok(normalized_args) => {
+                let canonical = canonical_tool_name(&parsed.name).unwrap_or(&parsed.name);
+                Self::ok_response(
+                    id,
+                    json!({
+                        "validated": true,
+                        "tool": canonical,
+                        "arguments": normalized_args,
+                    }),
+                )
+            }
             Err(message) => Self::error_response(id, JSONRPC_INVALID_PARAMS, &message),
         }
     }
@@ -553,17 +612,19 @@ impl McpServer {
 
 pub(crate) fn validate_tool_call(name: &str, arguments: Value) -> Result<Value, String> {
     if name.starts_with("environment.")
+        || name.starts_with("environment_")
         || name.starts_with("execution.")
+        || name.starts_with("execution_")
         || name.starts_with("system.")
+        || name.starts_with("system_")
     {
         return Err(format!("Tool '{name}' is forbidden by security policy."));
     }
-    if !P0_TOOLS.contains(&name) {
-        return Err(format!("Unknown or disallowed tool '{name}'."));
-    }
+    let canonical = canonical_tool_name(name)
+        .ok_or_else(|| format!("Unknown or disallowed tool '{name}'."))?;
     check_value_bounds(&arguments, 0)?;
 
-    let normalized = match name {
+    let normalized = match canonical {
         "ui.get_context" => {
             let parsed: UiGetContextInput = serde_json::from_value(arguments)
                 .map_err(|_| "Invalid arguments for ui.get_context.".to_string())?;
@@ -725,15 +786,31 @@ pub(crate) fn check_value_bounds(value: &Value, depth: usize) -> Result<(), Stri
     Ok(())
 }
 
+fn key_value_array_schema() -> Value {
+    json!({
+        "type": "array",
+        "items": {
+            "type": "object",
+            "properties": {
+                "key": { "type": "string" },
+                "value": { "type": "string" },
+                "enabled": { "type": "boolean" }
+            },
+            "required": ["key", "value"],
+            "additionalProperties": false
+        }
+    })
+}
+
 pub(crate) fn mcp_tool_definitions() -> Vec<Value> {
     vec![
         json!({
-            "name": "ui.get_context",
+            "name": "ui_get_context",
             "description": "Get safe workspace context (opaque handles, request kind, booleans).",
             "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
         }),
         json!({
-            "name": "collections.list",
+            "name": "collections_list",
             "description": "List collections using safe opaque handles and aliases.",
             "inputSchema": {
                 "type": "object",
@@ -745,7 +822,7 @@ pub(crate) fn mcp_tool_definitions() -> Vec<Value> {
             }
         }),
         json!({
-            "name": "requests.search",
+            "name": "requests_search",
             "description": "Search local requests by metadata.",
             "inputSchema": {
                 "type": "object",
@@ -760,7 +837,7 @@ pub(crate) fn mcp_tool_definitions() -> Vec<Value> {
             }
         }),
         json!({
-            "name": "requests.open",
+            "name": "requests_open",
             "description": "Open a request by ID.",
             "inputSchema": {
                 "type": "object",
@@ -773,7 +850,7 @@ pub(crate) fn mcp_tool_definitions() -> Vec<Value> {
             }
         }),
         json!({
-            "name": "requests.create_draft",
+            "name": "requests_create_draft",
             "description": "Create a new draft request without executing it.",
             "inputSchema": {
                 "type": "object",
@@ -782,8 +859,8 @@ pub(crate) fn mcp_tool_definitions() -> Vec<Value> {
                     "method": { "type": "string" },
                     "url": { "type": "string" },
                     "collectionId": { "type": "string" },
-                    "headers": { "type": "array" },
-                    "queryParams": { "type": "array" },
+                    "headers": key_value_array_schema(),
+                    "queryParams": key_value_array_schema(),
                     "body": { "type": "string" },
                     "description": { "type": "string" }
                 },
@@ -792,7 +869,7 @@ pub(crate) fn mcp_tool_definitions() -> Vec<Value> {
             }
         }),
         json!({
-            "name": "requests.patch_draft",
+            "name": "requests_patch_draft",
             "description": "Patch fields of an existing draft request at expectedRevision.",
             "inputSchema": {
                 "type": "object",
@@ -802,8 +879,8 @@ pub(crate) fn mcp_tool_definitions() -> Vec<Value> {
                     "name": { "type": "string" },
                     "method": { "type": "string" },
                     "url": { "type": "string" },
-                    "headers": { "type": "array" },
-                    "queryParams": { "type": "array" },
+                    "headers": key_value_array_schema(),
+                    "queryParams": key_value_array_schema(),
                     "body": { "type": "string" },
                     "description": { "type": "string" }
                 },
@@ -812,7 +889,7 @@ pub(crate) fn mcp_tool_definitions() -> Vec<Value> {
             }
         }),
         json!({
-            "name": "requests.import_curl",
+            "name": "requests_import_curl",
             "description": "Parse supplied cURL command into a draft request.",
             "inputSchema": {
                 "type": "object",
@@ -826,7 +903,7 @@ pub(crate) fn mcp_tool_definitions() -> Vec<Value> {
             }
         }),
         json!({
-            "name": "collections.create",
+            "name": "collections_create",
             "description": "Create a new collection.",
             "inputSchema": {
                 "type": "object",
@@ -840,7 +917,7 @@ pub(crate) fn mcp_tool_definitions() -> Vec<Value> {
             }
         }),
         json!({
-            "name": "collections.rename",
+            "name": "collections_rename",
             "description": "Rename an existing collection by handle, ID, or current name.",
             "inputSchema": {
                 "type": "object",
@@ -854,7 +931,7 @@ pub(crate) fn mcp_tool_definitions() -> Vec<Value> {
             }
         }),
         json!({
-            "name": "requests.save_to_collection",
+            "name": "requests_save_to_collection",
             "description": "Save a draft request to a collection.",
             "inputSchema": {
                 "type": "object",
@@ -868,7 +945,7 @@ pub(crate) fn mcp_tool_definitions() -> Vec<Value> {
             }
         }),
         json!({
-            "name": "ui.show_request_section",
+            "name": "ui_show_request_section",
             "description": "Navigate UI to a request section.",
             "inputSchema": {
                 "type": "object",
@@ -881,7 +958,7 @@ pub(crate) fn mcp_tool_definitions() -> Vec<Value> {
             }
         }),
         json!({
-            "name": "ui.show_response",
+            "name": "ui_show_response",
             "description": "Show existing response view for a request.",
             "inputSchema": {
                 "type": "object",
@@ -894,7 +971,7 @@ pub(crate) fn mcp_tool_definitions() -> Vec<Value> {
             }
         }),
         json!({
-            "name": "ui.show_logs",
+            "name": "ui_show_logs",
             "description": "Show existing request logs.",
             "inputSchema": {
                 "type": "object",
@@ -905,7 +982,7 @@ pub(crate) fn mcp_tool_definitions() -> Vec<Value> {
             }
         }),
         json!({
-            "name": "ui.show_search",
+            "name": "ui_show_search",
             "description": "Show workspace search UI.",
             "inputSchema": {
                 "type": "object",

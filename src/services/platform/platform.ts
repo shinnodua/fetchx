@@ -1,5 +1,7 @@
 import type {
   DesktopUpdate,
+  ExternalMcpBridgeStatus,
+  ExternalMcpToolCallEvent,
   GitHubAuthToken,
   LocalAiAgent,
   LocalAiAgentModel,
@@ -14,6 +16,7 @@ import type {
   SaveTextFileOptions,
   StartMcpSessionInput,
   StopMcpSessionInput,
+  SubmitExternalMcpToolResultInput,
   SubmitMcpToolResultsInput,
 } from './types';
 
@@ -31,6 +34,16 @@ export const mcpAssistantCommandNames = {
   stopSession: 'stop_mcp_assistant_session',
   revokeScope: 'revoke_mcp_assistant_scope',
 } as const;
+
+export const externalMcpBridgeCommandNames = {
+  getStatus: 'get_external_mcp_bridge_status',
+  enable: 'enable_external_mcp_bridge',
+  disable: 'disable_external_mcp_bridge',
+  rotateToken: 'rotate_external_mcp_bridge_token',
+  submitToolResult: 'submit_external_mcp_tool_result',
+} as const;
+
+export const externalMcpToolCallEventName = 'mcp-external-tool-call';
 
 interface DesktopDownloadNavigator {
   maxTouchPoints?: number;
@@ -311,5 +324,64 @@ export async function revokeMcpAssistantScope(
   return invokeDesktopMcpCommand<McpSessionTermination[], RevokeMcpScopeInput>(
     mcpAssistantCommandNames.revokeScope,
     input,
+  );
+}
+
+async function invokeExternalMcpBridgeCommand<TResult>(
+  command: string,
+  args?: Record<string, unknown>,
+): Promise<TResult> {
+  if (!isDesktopApp()) {
+    throw new Error(
+      'External MCP Bridge is only available in the desktop app.',
+    );
+  }
+  const { invoke } = await import('@tauri-apps/api/core');
+  return invoke<TResult>(command, args);
+}
+
+export function getExternalMcpBridgeStatus(): Promise<ExternalMcpBridgeStatus> {
+  return invokeExternalMcpBridgeCommand<ExternalMcpBridgeStatus>(
+    externalMcpBridgeCommandNames.getStatus,
+  );
+}
+
+export function enableExternalMcpBridge(): Promise<ExternalMcpBridgeStatus> {
+  return invokeExternalMcpBridgeCommand<ExternalMcpBridgeStatus>(
+    externalMcpBridgeCommandNames.enable,
+  );
+}
+
+export function disableExternalMcpBridge(): Promise<ExternalMcpBridgeStatus> {
+  return invokeExternalMcpBridgeCommand<ExternalMcpBridgeStatus>(
+    externalMcpBridgeCommandNames.disable,
+  );
+}
+
+export function rotateExternalMcpBridgeToken(): Promise<ExternalMcpBridgeStatus> {
+  return invokeExternalMcpBridgeCommand<ExternalMcpBridgeStatus>(
+    externalMcpBridgeCommandNames.rotateToken,
+  );
+}
+
+export function submitExternalMcpToolResult(
+  input: SubmitExternalMcpToolResultInput,
+): Promise<void> {
+  return invokeExternalMcpBridgeCommand<void>(
+    externalMcpBridgeCommandNames.submitToolResult,
+    { input },
+  );
+}
+
+export async function listenExternalMcpToolCall(
+  handler: (event: ExternalMcpToolCallEvent) => void,
+): Promise<() => void> {
+  if (!isDesktopApp()) return () => undefined;
+  const { listen } = await import('@tauri-apps/api/event');
+  return listen<ExternalMcpToolCallEvent>(
+    externalMcpToolCallEventName,
+    (event) => {
+      handler(event.payload);
+    },
   );
 }

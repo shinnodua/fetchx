@@ -2,9 +2,7 @@ import type {
   CollectionItem,
   RequestItem,
 } from '../../features/workspace/types';
-import {
-  canTriggerSideEffect,
-} from '../../features/workspace/utils/assistant';
+import { canTriggerSideEffect } from '../../features/workspace/utils/assistant';
 import {
   type AssistantActionWorkspace,
   mergeSafeRequestPatch,

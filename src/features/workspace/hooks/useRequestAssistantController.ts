@@ -22,9 +22,11 @@ import {
 import type { RequestItem } from '../types';
 import {
   type AssistantSession,
+  type BlockedAction,
   invalidatePendingDecision,
   loadWorkspaceBudgetWindow,
   saveWorkspaceBudgetWindow,
+  type UndoEntry,
   type UserShortcut,
   type WorkspaceBudgetWindow,
 } from '../utils/assistant';
@@ -33,9 +35,11 @@ import {
   isRequestAssistantPanelVisible,
 } from '../utils/localAiAgent';
 import type {
+  LocalAgentConnectTab,
   PendingDuplicateRequest,
   RequestAssistantController,
 } from './requestAssistantControllerTypes';
+import { useExternalMcpBridge } from './useExternalMcpBridge';
 import { useLocalAiAgentModels } from './useLocalAiAgentModels';
 
 export function useRequestAssistantController(
@@ -43,32 +47,34 @@ export function useRequestAssistantController(
 ): RequestAssistantController {
   const { toast } = useToast();
   const activeWorkspaceId = useWorkspaceStore((s) => s.activeWorkspaceId);
+  const aiStore = useAiAssistantStore();
   const {
     selectedAgentId,
     setSelectedAgentId,
     selectedAgentModels,
     setSelectedAgentModel,
-    grantedScopesByWorkspace,
-    grantedScopesByWorkspaceAndAgent,
-    acknowledgedUnisolatedAgents,
-    grantWorkspaceScope: grantScopeInStore,
-    revokeWorkspaceScope: revokeScopeInStore,
-  } = useAiAssistantStore();
+  } = aiStore;
   const { messages, appendMessage, removeMessage, clearChatHistory } =
     useAiAssistantChatStore();
-
   const [dialogs, setDialogs] = useState({
     open: false,
     connect: false,
     clear: false,
   });
+  const [connectDialogTab, setConnectDialogTab] =
+    useState<LocalAgentConnectTab>('local-agents');
   const [agents, setAgents] = useState<LocalAiAgent[]>([]);
   const [status, setStatus] = useState<{
     connecting: boolean;
     error: string | null;
     sending: boolean;
     stopping: boolean;
-  }>({ connecting: false, error: null, sending: false, stopping: false });
+  }>({
+    connecting: false,
+    error: null,
+    sending: false,
+    stopping: false,
+  });
   const [composerValue, setComposerValue] = useState('');
   const [pendingDuplicateRequest, setPendingDuplicateRequest] =
     useState<PendingDuplicateRequest | null>(null);
@@ -89,51 +95,21 @@ export function useRequestAssistantController(
   );
   const previousAgentIdRef = useRef<string>(selectedAgentId);
 
-  const selectedAgent = useMemo(
-    () => agents.find((agent) => agent.id === selectedAgentId) || null,
-    [agents, selectedAgentId],
-  );
-  const selectedModelId = selectedAgent
-    ? (selectedAgentModels[selectedAgent.id] ?? '')
-    : '';
+  const selectedAgent = useMemo(() => agents.find((a) => a.id === selectedAgentId) || null, [agents, selectedAgentId]);
+  const selectedModelId = selectedAgent ? (selectedAgentModels[selectedAgent.id] ?? '') : '';
   const activeScope = resolveWorkspaceAgentScope({
     workspaceId: activeWorkspaceId,
     agentId: selectedAgentId,
-    grantedScopesByWorkspace,
-    grantedScopesByWorkspaceAndAgent,
+    grantedScopesByWorkspace: aiStore.grantedScopesByWorkspace,
+    grantedScopesByWorkspaceAndAgent: aiStore.grantedScopesByWorkspaceAndAgent,
   });
   const isScopeGranted = Boolean(activeScope);
-  const isUnisolatedOptedIn = Boolean(
-    selectedAgent &&
-      selectedAgent.kind === 'cli' &&
-      acknowledgedUnisolatedAgents[selectedAgent.id],
-  );
-  const {
-    data: models = [],
-    error: modelLoadingError,
-    isLoading: isLoadingModels,
-  } = useLocalAiAgentModels(selectedAgent, dialogs.connect);
-  const composerState = getRequestAssistantComposerState(
-    Boolean(selectedAgent),
-    status.sending,
-    Boolean(pendingDuplicateRequest),
-  );
-  const isPanelVisible = isRequestAssistantPanelVisible(
-    dialogs.open,
-    dialogs.connect,
-    dialogs.clear,
-  );
+  const isUnisolatedOptedIn = Boolean(selectedAgent?.kind === 'cli' && aiStore.acknowledgedUnisolatedAgents[selectedAgent.id]);
+  const { data: models = [], error: modelLoadingError, isLoading: isLoadingModels } = useLocalAiAgentModels(selectedAgent, dialogs.connect);
+  const composerState = getRequestAssistantComposerState(Boolean(selectedAgent), status.sending, Boolean(pendingDuplicateRequest));
+  const isPanelVisible = isRequestAssistantPanelVisible(dialogs.open, dialogs.connect, dialogs.clear);
 
-  const {
-    invalidateAllPendingDecisions,
-    revokeActiveSessionAndDecisions,
-    grantWorkspaceScope,
-    revokeWorkspaceScope,
-    handleStop,
-    handleCreateDuplicateRequest,
-    handleUpdateDuplicateRequest,
-    handleUndo,
-  } = createControllerSecurityHandlers({
+  const securityHandlers = createControllerSecurityHandlers({
     activeWorkspaceId,
     activeRequest,
     selectedAgentId: selectedAgent?.id ?? null,
@@ -146,9 +122,23 @@ export function useRequestAssistantController(
     sessionRef,
     stopRequestedRef,
     revisionsByIdRef,
-    grantScopeInStore,
-    revokeScopeInStore,
+    grantScopeInStore: aiStore.grantWorkspaceScope,
+    revokeScopeInStore: aiStore.revokeWorkspaceScope,
     appendMessage,
+  });
+  const { invalidateAllPendingDecisions, revokeActiveSessionAndDecisions } =
+    securityHandlers;
+
+  const appendUndoEntries = (entries: UndoEntry[]) =>
+    setSecurity((s) => ({ ...s, undoEntries: [...entries, ...s.undoEntries] }));
+  const handleBlockedAction = (action: BlockedAction) =>
+    setSecurity((s) => ({ ...s, blockedAction: action }));
+  const externalMcpBridge = useExternalMcpBridge({
+    activeWorkspaceId,
+    activeObjectId: activeRequest?.id ?? null,
+    revisionsByIdRef,
+    onUndoEntries: appendUndoEntries,
+    onBlockedAction: handleBlockedAction,
   });
 
   const revokeOnSwitchRef = useRef(revokeActiveSessionAndDecisions);
@@ -230,7 +220,7 @@ export function useRequestAssistantController(
       selectedAgent &&
       selectedModelId &&
       models.length > 0 &&
-      !models.some((model) => model.id === selectedModelId)
+      !models.some((m) => m.id === selectedModelId)
     ) {
       setSelectedAgentModel(selectedAgent.id, '');
     }
@@ -311,13 +301,8 @@ export function useRequestAssistantController(
         onSessionStarted: (session) => {
           sessionRef.current = session;
         },
-        onUndoEntries: (entries) =>
-          setSecurity((s) => ({
-            ...s,
-            undoEntries: [...entries, ...s.undoEntries],
-          })),
-        onBlockedAction: (action) =>
-          setSecurity((s) => ({ ...s, blockedAction: action })),
+        onUndoEntries: appendUndoEntries,
+        onBlockedAction: handleBlockedAction,
       });
       workspaceBudgetRef.current = turnRes.workspaceBudget;
       saveWorkspaceBudgetWindow(turnRes.workspaceBudget);
@@ -335,6 +320,12 @@ export function useRequestAssistantController(
     }
   };
 
+  const openConnectTab = (tab: LocalAgentConnectTab, discover: boolean) => {
+    setConnectDialogTab(tab);
+    setDialogs((d) => ({ ...d, connect: true }));
+    if (discover) void handleDiscoverAgents();
+  };
+
   return {
     agents,
     blockedAction: security.blockedAction,
@@ -343,30 +334,30 @@ export function useRequestAssistantController(
       setSecurity((s) => ({ ...s, secretFindings: [] })),
     composerState,
     composerValue,
+    connectDialogTab,
     connectionError: status.error,
     dismissBlockedAction: () =>
       setSecurity((s) => ({ ...s, blockedAction: null })),
     dismissUndoConflicts: () =>
       setSecurity((s) => ({ ...s, undoConflicts: [] })),
-    grantWorkspaceScope,
+    externalMcpBridge,
+    grantWorkspaceScope: securityHandlers.grantWorkspaceScope,
     handleClearChatHistory,
     handleClose: () => setDialogs((d) => ({ ...d, open: false })),
-    handleCreateDuplicateRequest,
+    handleCreateDuplicateRequest: securityHandlers.handleCreateDuplicateRequest,
     handleDispatchShortcut: (shortcut: UserShortcut, isUserGesture: boolean) =>
       dispatchUserShortcut(shortcut, isUserGesture),
     handleOpenAssistant: () => {
       setDialogs((d) => ({ ...d, open: true }));
       void handleDiscoverAgents();
     },
-    handleOpenConnectDialog: () => {
-      setDialogs((d) => ({ ...d, connect: true }));
-      void handleDiscoverAgents();
-    },
+    handleOpenConnectDialog: () => openConnectTab('local-agents', true),
+    handleOpenExternalMcpTab: () => openConnectTab('external-mcp', false),
     handleSelectAgent,
     handleSend,
-    handleStop,
-    handleUndo,
-    handleUpdateDuplicateRequest,
+    handleStop: securityHandlers.handleStop,
+    handleUndo: securityHandlers.handleUndo,
+    handleUpdateDuplicateRequest: securityHandlers.handleUpdateDuplicateRequest,
     isClearHistoryDialogOpen: dialogs.clear,
     isConnectDialogOpen: dialogs.connect,
     isConnecting: status.connecting,
@@ -382,12 +373,13 @@ export function useRequestAssistantController(
     models,
     pendingDecisions: security.pendingDecisions,
     pendingDuplicateRequest,
-    revokeWorkspaceScope,
+    revokeWorkspaceScope: securityHandlers.revokeWorkspaceScope,
     secretPreflightFindings: security.secretFindings,
     selectedAgent,
     selectedAgentId,
     selectedModelId,
     setComposerValue,
+    setConnectDialogTab,
     setIsClearHistoryDialogOpen: (clear) =>
       setDialogs((d) => ({ ...d, clear })),
     setIsConnectDialogOpen: (connect) => setDialogs((d) => ({ ...d, connect })),

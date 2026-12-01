@@ -237,7 +237,12 @@ export function handleRenameCollectionToolCall(params: {
         content: res.receipt.modelProjection,
         isError: false,
         committed: true,
-        undoEntry: buildUndoEntry(res.receipt, call.operationId, session, nowMs),
+        undoEntry: buildUndoEntry(
+          res.receipt,
+          call.operationId,
+          session,
+          nowMs,
+        ),
       }
     : {
         content: {

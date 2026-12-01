@@ -1,11 +1,14 @@
+use tauri::Manager;
+
 mod ai_agents;
 mod github;
 mod http;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .manage(ai_agents::McpSessionManager::new())
+        .manage(ai_agents::ExternalMcpBridgeManager::new())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_fs::init())
@@ -20,6 +23,11 @@ pub fn run() {
                         .build(),
                 )?;
             }
+            if let Some(bridge) = app.try_state::<ai_agents::ExternalMcpBridgeManager>() {
+                if let Err(err) = bridge.enable(app.handle().clone()) {
+                    log::warn!("Failed to auto-enable external MCP bridge on startup: {err}");
+                }
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -30,6 +38,11 @@ pub fn run() {
             ai_agents::submit_mcp_assistant_tool_results,
             ai_agents::stop_mcp_assistant_session,
             ai_agents::revoke_mcp_assistant_scope,
+            ai_agents::get_external_mcp_bridge_status,
+            ai_agents::enable_external_mcp_bridge,
+            ai_agents::disable_external_mcp_bridge,
+            ai_agents::rotate_external_mcp_bridge_token,
+            ai_agents::submit_external_mcp_tool_result,
             github::credentials::save_github_credential,
             github::credentials::read_github_credential,
             github::credentials::remove_github_credential,
@@ -41,6 +54,14 @@ pub fn run() {
             github::repositories::has_github_app_installation,
             http::execute_native_http_request
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application");
+
+    app.run(|app_handle, event| {
+        if let tauri::RunEvent::Exit = event {
+            if let Some(bridge) = app_handle.try_state::<ai_agents::ExternalMcpBridgeManager>() {
+                bridge.cleanup_on_exit();
+            }
+        }
+    });
 }

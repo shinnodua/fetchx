@@ -1,6 +1,7 @@
 mod cli;
 mod http;
 mod mcp;
+mod mcp_bridge;
 mod mcp_host;
 mod models;
 mod types;
@@ -9,10 +10,12 @@ mod types;
 #[path = "test/mod.rs"]
 mod test;
 
+pub(crate) use mcp_bridge::ExternalMcpBridgeManager;
 pub(crate) use mcp_host::McpSessionManager;
 use types::{
-    LocalAiAgent, LocalAiAgentModel, McpSessionInfo, McpSessionTermination, McpTurnOutcome,
-    RevokeMcpScopeInput, RunMcpTurnInput, StartMcpSessionInput, StopMcpSessionInput,
+    ExternalMcpBridgeStatus, LocalAiAgent, LocalAiAgentModel, McpSessionInfo,
+    McpSessionTermination, McpTurnOutcome, RevokeMcpScopeInput, RunMcpTurnInput,
+    StartMcpSessionInput, StopMcpSessionInput, SubmitExternalMcpToolResultInput,
     SubmitMcpToolResultsInput,
 };
 
@@ -77,4 +80,41 @@ pub(crate) fn revoke_mcp_assistant_scope(
     input: RevokeMcpScopeInput,
 ) -> Result<Vec<McpSessionTermination>, String> {
     state.revoke_scope(input)
+}
+
+#[tauri::command]
+pub(crate) fn get_external_mcp_bridge_status(
+    state: tauri::State<'_, ExternalMcpBridgeManager>,
+) -> Result<ExternalMcpBridgeStatus, String> {
+    state.status()
+}
+
+#[tauri::command]
+pub(crate) fn enable_external_mcp_bridge(
+    app_handle: tauri::AppHandle,
+    state: tauri::State<'_, ExternalMcpBridgeManager>,
+) -> Result<ExternalMcpBridgeStatus, String> {
+    state.enable(app_handle)
+}
+
+#[tauri::command]
+pub(crate) fn disable_external_mcp_bridge(
+    state: tauri::State<'_, ExternalMcpBridgeManager>,
+) -> Result<ExternalMcpBridgeStatus, String> {
+    state.disable()
+}
+
+#[tauri::command]
+pub(crate) fn rotate_external_mcp_bridge_token(
+    state: tauri::State<'_, ExternalMcpBridgeManager>,
+) -> Result<ExternalMcpBridgeStatus, String> {
+    state.rotate_token()
+}
+
+#[tauri::command]
+pub(crate) fn submit_external_mcp_tool_result(
+    state: tauri::State<'_, ExternalMcpBridgeManager>,
+    input: SubmitExternalMcpToolResultInput,
+) -> Result<(), String> {
+    state.submit_tool_result(input)
 }

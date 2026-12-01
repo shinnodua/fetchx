@@ -44,7 +44,9 @@ export function RequestAssistantChat({
   const controller = useRequestAssistantController(activeRequest);
   const {
     agents,
+    connectDialogTab,
     connectionError,
+    externalMcpBridge,
     handleClearChatHistory,
     handleOpenConnectDialog,
     handleSelectAgent,
@@ -57,6 +59,7 @@ export function RequestAssistantChat({
     selectedAgent,
     selectedAgentId,
     selectedModelId,
+    setConnectDialogTab,
     setIsClearHistoryDialogOpen,
     setIsConnectDialogOpen,
     setSelectedAgentModel,
@@ -154,8 +157,25 @@ export function RequestAssistantChat({
       />
       <LocalAgentConnectionDialog
         acknowledgedUnisolatedAgents={acknowledgedUnisolatedAgents}
+        activeTab={connectDialogTab}
         agents={agents}
         error={connectionError}
+        externalMcpBridge={{
+          bridgeStatus: externalMcpBridge.bridgeStatus,
+          bridgeError: externalMcpBridge.bridgeError,
+          isTogglingBridge: externalMcpBridge.isTogglingBridge,
+          isRotatingToken: externalMcpBridge.isRotatingToken,
+          tokenRotatedNotice: externalMcpBridge.tokenRotatedNotice,
+          onEnableBridge: () => {
+            void externalMcpBridge.enableBridge();
+          },
+          onDisableBridge: () => {
+            void externalMcpBridge.disableBridge();
+          },
+          onRotateToken: () => {
+            void externalMcpBridge.rotateToken();
+          },
+        }}
         isDesktop={isDesktopApp()}
         isDiscovering={isConnecting}
         isOpen={isConnectDialogOpen}
@@ -171,6 +191,7 @@ export function RequestAssistantChat({
           if (selectedAgent) setSelectedAgentModel(selectedAgent.id, modelId);
         }}
         onRefresh={() => handleOpenConnectDialog()}
+        onTabChange={setConnectDialogTab}
         onToggleUnisolatedOptIn={(agentId, acknowledged) => {
           if (acknowledged) {
             acknowledgeUnisolatedAgent(agentId);

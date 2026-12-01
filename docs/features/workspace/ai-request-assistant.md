@@ -153,3 +153,49 @@ When an action is denied by policy (`BlockedReasonClass`), `BlockedActionCard` r
 - Up to **2** allowlisted shortcut buttons (`UserShortcutDestination`: `environment-manager`, `rpc-manager`, `agent-manager`, `workspace-manager`, `request-review`, `response-view`, `logs-view`, `credential-review`).
 - Click-time validation (`validateUserShortcutDispatch`) requiring a direct user gesture, matching `currentWorkspaceId`, and an existing `targetObjectId`. Stale shortcuts are disabled with an inline unavailability notice, and closing any opened manager restores focus without resuming inference.
 
+## External MCP Bridge (Fetchx Desktop)
+
+Fetchx Desktop can optionally expose a localhost-only MCP server (**External MCP Bridge**, disabled by default) so external AI tools such as Codex CLI, Claude Desktop, Cursor, or generic MCP clients can invoke Fetchx's allowlisted `P0_TOOLS` against the active workspace.
+
+### Enabling & Security Controls
+
+- **Off by Default:** The bridge does not bind a port or write `~/.fetchx/mcp-bridge.json` until explicitly enabled in **Connect a local agent → External MCP Bridge**. On web builds (`!isDesktop`), controls are disabled with an **Open Fetchx Desktop** notice.
+- **Loopback & Bearer Auth:** Listens only on `127.0.0.1:<port>` (`POST /mcp`) with a 256-bit OS-CSPRNG Bearer token (`Authorization: Bearer <token>`), `Host` validation, `Origin` rejection against browser/DNS-rebinding requests, and a 256 KiB request body cap.
+- **Token Rotation & Disable:** Rotating the token immediately invalidates prior tokens and increments the bridge epoch. Disabling the bridge or exiting Fetchx Desktop closes the listener, revokes the `external-mcp` workspace `ScopeGrant`, and removes `~/.fetchx/mcp-bridge.json`.
+- **Workspace Scope & Undo:** `useExternalMcpBridge` listens to `mcp-external-tool-call` events, verifies `ScopeGrant` for `activeWorkspaceId`, runs `executeMcpToolBatch` (`P0_TOOLS` only, rolling budgets, `SafeContext`, `SideEffectContext`), submits results via `submit_external_mcp_tool_result`, and surfaces the latest activity in `RequestAssistantPanel` (`MCP :<port>` badge + `External MCP` card with `Open` and conflict-checked `Undo`). Environments, secrets, HTTP/RPC execution, wallet signing, and shell/filesystem tools remain blocked.
+
+### Client Setup
+
+#### Codex (`~/.codex/config.toml`)
+
+```toml
+[mcp_servers.fetchx]
+url = "http://127.0.0.1:<port>/mcp"
+bearer_token_env_var = "FETCHX_MCP_TOKEN"
+# Or inline HTTP header if not using an env var:
+# http_headers = { Authorization = "Bearer <token>" }
+```
+
+#### Generic MCP (HTTP / `stdio`)
+
+- **HTTP endpoint:** `POST http://127.0.0.1:<port>/mcp` with header `Authorization: Bearer <token>`.
+- **Generic `mcpServers` JSON (`mcp-remote` or `fetchx-mcp`):**
+
+```json
+{
+  "mcpServers": {
+    "fetchx": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "mcp-remote",
+        "http://127.0.0.1:<port>/mcp",
+        "--header",
+        "Authorization: Bearer <token>"
+      ]
+    }
+  }
+}
+```
+
+

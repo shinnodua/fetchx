@@ -150,3 +150,28 @@ export interface NativeHttpResponsePayload {
   headers: Record<string, string>;
   body: string;
 }
+
+export interface ExternalMcpBridgeStatus {
+  enabled: boolean;
+  port: number | null;
+  endpointUrl: string | null;
+  token: string | null;
+  mcpBridgeConfigPath: string | null;
+  fetchxMcpCommandPath: string | null;
+  lastError: string | null;
+  epoch: number;
+  protocolVersion: string;
+}
+
+export interface ExternalMcpToolCallEvent {
+  requestId: string;
+  operationId: string;
+  name: string;
+  arguments: Record<string, unknown>;
+}
+
+export interface SubmitExternalMcpToolResultInput {
+  requestId: string;
+  isError: boolean;
+  content: unknown;
+}
