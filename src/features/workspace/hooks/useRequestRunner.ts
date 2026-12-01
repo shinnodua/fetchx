@@ -1,9 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import type { PublicClient } from 'viem';
 import { useToast } from '../../../components';
-import { useEnvironmentStore, useWorkspaceStore } from '../../../store';
+import {
+  useEnvironmentStore,
+  useRpcStore,
+  useWorkspaceStore,
+} from '../../../store';
+import { useCredentialBindingStore } from '../../../store/security/useCredentialBindingStore';
 import { isRestMethod } from '../constants';
-import type { RequestItem } from '../types';
+import type { EnvironmentVariable, RequestItem } from '../types';
 import {
   getLockedSensitiveVariableNames,
   redactSensitiveValues,
@@ -17,7 +22,41 @@ import { getRequestSaveTargetCollectionId } from '../utils/requestSaveTarget';
 import { resolveRequestForExecution } from '../utils/resolvedRequest';
 import { getWalletErrorMessage } from '../utils/walletError';
 import { useRunContractRequest } from './useRunContractRequest';
-import { useRunRestRequest } from './useRunRestRequest';
+import {
+  type PendingCredentialReview,
+  type ProtectedSendGateResult,
+  useRunRestRequest,
+  verifyProtectedSendGate,
+} from './useRunRestRequest';
+
+export type { PendingCredentialReview, ProtectedSendGateResult };
+export { verifyProtectedSendGate };
+
+function getExecutionEnvContext(request: RequestItem): {
+  activeVariables: EnvironmentVariable[];
+  lockedSensitiveNames: string[];
+} {
+  const envStore = useEnvironmentStore.getState();
+  const activeEnv = envStore.environments.find(
+    (e) => e.id === envStore.activeEnvironmentId,
+  );
+  const activeVariables = activeEnv ? activeEnv.variables : [];
+  const requestTexts = [
+    request.target,
+    request.body || '',
+    ...(request.headers || []).flatMap((h) => [h.key, h.value]),
+    ...(request.queryParams || []).flatMap((qp) => [qp.key, qp.value]),
+    ...(request.formData || []).flatMap((fd) => [fd.key, fd.value]),
+    ...Object.values(request.args || {}),
+  ];
+  return {
+    activeVariables,
+    lockedSensitiveNames: getLockedSensitiveVariableNames(
+      requestTexts,
+      activeVariables,
+    ),
+  };
+}
 
 export const useRequestRunner = (
   activeRequest: RequestItem | null,
@@ -28,6 +67,8 @@ export const useRequestRunner = (
   const [isLoading, setIsLoading] = useState(false);
   const [selectedColId, setSelectedColId] = useState('');
   const [unlockDialogOpen, setUnlockDialogOpen] = useState(false);
+  const [pendingCredentialReview, setPendingCredentialReview] =
+    useState<PendingCredentialReview | null>(null);
 
   const { collections, updateActiveRequest, addLog, saveDraft } =
     useWorkspaceStore();
@@ -155,64 +196,89 @@ export const useRequestRunner = (
     });
   };
 
-  const handleRunRequest = async () => {
+  const dismissCredentialReview = () => setPendingCredentialReview(null);
+
+  const approvePendingCredentialReview = () => {
+    if (!pendingCredentialReview) return;
+    const { grantBinding } = useCredentialBindingStore.getState();
+    for (const slot of pendingCredentialReview.missingSlots) {
+      grantBinding({
+        workspaceId: pendingCredentialReview.workspaceId,
+        objectId: pendingCredentialReview.objectId,
+        slot,
+        approvedOrigin: pendingCredentialReview.approvedOrigin,
+        approvedNetworkOrRpc: pendingCredentialReview.approvedNetworkOrRpc,
+        source: 'user-approved',
+      });
+    }
+    setPendingCredentialReview(null);
+    toast({
+      title: 'Credential Binding Approved',
+      description: 'You can now send the request manually.',
+      type: 'success',
+    });
+  };
+
+  const executeGuardedRequest = async (mode: 'run' | 'simulate') => {
     if (!activeRequest) return;
+    if (mode === 'simulate' && activeRequest.type !== 'WRITE') return;
 
-    // Get current active environment variables from the freshest state to avoid stale closures
-    const envStore = useEnvironmentStore.getState();
-    const activeEnv = envStore.environments.find(
-      (e) => e.id === envStore.activeEnvironmentId,
-    );
-    const activeVariables = activeEnv ? activeEnv.variables : [];
-    const requestTexts = [
-      activeRequest.target,
-      activeRequest.body || '',
-      ...(activeRequest.headers || []).flatMap((h) => [h.key, h.value]),
-      ...(activeRequest.queryParams || []).flatMap((qp) => [qp.key, qp.value]),
-      ...Object.values(activeRequest.args || {}),
-    ];
-    const lockedSensitiveNames = getLockedSensitiveVariableNames(
-      requestTexts,
-      activeVariables,
-    );
-
+    const { activeVariables, lockedSensitiveNames } =
+      getExecutionEnvContext(activeRequest);
     if (lockedSensitiveNames.length > 0) {
       setUnlockDialogOpen(true);
       return;
     }
 
-    setIsLoading(true);
+    const { isProtected, boundSlots, resolved, redacted } =
+      resolveRequestForExecution(activeRequest, activeVariables);
+    const workspaceId = useWorkspaceStore.getState().activeWorkspaceId;
+    const customRpcUrl = useRpcStore
+      .getState()
+      .customRpcs.find((rpc) => rpc.id === resolved.customRpcId)?.url;
+    const gate = verifyProtectedSendGate({
+      workspaceId,
+      request: activeRequest,
+      resolvedRequest: resolved,
+      isProtected,
+      boundSlots,
+      customRpcUrl,
+    });
 
-    // Reset response status
+    if (!gate.allowed) {
+      setPendingCredentialReview(gate.review);
+      toast({
+        title: 'Credential Review Required',
+        description: gate.review.reason,
+        type: 'error',
+      });
+      return;
+    }
+
+    setPendingCredentialReview(null);
+    setIsLoading(true);
     updateActiveRequest({
-      response: {
-        status: 'Pending',
-        data: null,
-        duration: 0,
-        logs: [],
-      },
+      response: { status: 'Pending', data: null, duration: 0, logs: [] },
     });
 
     const start = Date.now();
-    const { resolved, redacted } = resolveRequestForExecution(
-      activeRequest,
-      activeVariables,
-    );
-
     try {
-      if (lockedSensitiveNames.length > 0) {
-        throw new Error(
-          `Unlock sensitive variables before sending this request: ${lockedSensitiveNames.join(', ')}.`,
+      if (mode === 'simulate') {
+        await simulateContractRequest(
+          resolved,
+          redacted,
+          activeTabId,
+          activeVariables,
+          start,
         );
-      }
-
-      if (isRestMethod(resolved.type)) {
+      } else if (isRestMethod(resolved.type)) {
         await runRestRequest(
           resolved,
           redacted,
           activeTabId,
           activeVariables,
           start,
+          isProtected,
         );
       } else {
         await runContractRequest(
@@ -229,32 +295,35 @@ export const useRequestRunner = (
       const originalErrorMsg =
         err instanceof Error && err.message ? err.message : errorMsg;
       if (
+        mode === 'run' &&
         err instanceof Error &&
-        err.message &&
-        err.message.includes('Failed to fetch')
+        err.message?.includes('Failed to fetch')
       ) {
         errorMsg =
           'Failed to fetch (CORS block or host unreachable). Ensure URL is correct.';
       }
       const redactedErrorMsg = redactSensitiveValues(errorMsg, activeVariables);
       const redactedLogErrorMsg = redactSensitiveValues(
-        isRestMethod(resolved.type) ? originalErrorMsg : errorMsg,
+        mode === 'run' && isRestMethod(resolved.type)
+          ? originalErrorMsg
+          : errorMsg,
         activeVariables,
       );
+      const logPrefix = mode === 'simulate' ? '[Simulation] ' : '';
 
-      addLog(activeTabId, `Error occurred: ${redactedLogErrorMsg}`);
+      addLog(activeTabId, `${logPrefix}Error occurred: ${redactedLogErrorMsg}`);
       updateActiveRequest({
         response: {
           status: 'Error',
           data: { error: redactedErrorMsg },
           duration,
           logs: [
-            `[${new Date().toLocaleTimeString()}] Execution failed: ${redactedLogErrorMsg}`,
+            `[${new Date().toLocaleTimeString()}] ${mode === 'simulate' ? 'Simulation' : 'Execution'} failed: ${redactedLogErrorMsg}`,
           ],
         },
       });
       toast({
-        title: 'Execution Failed',
+        title: mode === 'simulate' ? 'Simulation Failed' : 'Execution Failed',
         description: redactedErrorMsg,
         type: 'error',
       });
@@ -263,105 +332,18 @@ export const useRequestRunner = (
     }
   };
 
-  const handleSimulateRequest = async () => {
-    if (!activeRequest) return;
-    if (activeRequest.type !== 'WRITE') return;
-
-    // Get current active environment variables from the freshest state to avoid stale closures
-    const envStore = useEnvironmentStore.getState();
-    const activeEnv = envStore.environments.find(
-      (e) => e.id === envStore.activeEnvironmentId,
-    );
-    const activeVariables = activeEnv ? activeEnv.variables : [];
-    const requestTexts = [
-      activeRequest.target,
-      activeRequest.body || '',
-      ...(activeRequest.headers || []).flatMap((h) => [h.key, h.value]),
-      ...(activeRequest.queryParams || []).flatMap((qp) => [qp.key, qp.value]),
-      ...Object.values(activeRequest.args || {}),
-    ];
-    const lockedSensitiveNames = getLockedSensitiveVariableNames(
-      requestTexts,
-      activeVariables,
-    );
-
-    if (lockedSensitiveNames.length > 0) {
-      setUnlockDialogOpen(true);
-      return;
-    }
-
-    setIsLoading(true);
-
-    // Reset response status
-    updateActiveRequest({
-      response: {
-        status: 'Pending',
-        data: null,
-        duration: 0,
-        logs: [],
-      },
-    });
-
-    const start = Date.now();
-    const { resolved, redacted } = resolveRequestForExecution(
-      activeRequest,
-      activeVariables,
-    );
-
-    try {
-      if (lockedSensitiveNames.length > 0) {
-        throw new Error(
-          `Unlock sensitive variables before simulating this request: ${lockedSensitiveNames.join(', ')}.`,
-        );
-      }
-
-      await simulateContractRequest(
-        resolved,
-        redacted,
-        activeTabId,
-        activeVariables,
-        start,
-      );
-    } catch (err: unknown) {
-      const duration = Date.now() - start;
-      const errorMsg = getWalletErrorMessage(err);
-
-      const redactedErrorMsg = redactSensitiveValues(errorMsg, activeVariables);
-      const redactedLogErrorMsg = redactSensitiveValues(
-        errorMsg,
-        activeVariables,
-      );
-
-      addLog(
-        activeTabId,
-        `[Simulation] Error occurred: ${redactedLogErrorMsg}`,
-      );
-      updateActiveRequest({
-        response: {
-          status: 'Error',
-          data: { error: redactedErrorMsg },
-          duration,
-          logs: [
-            `[${new Date().toLocaleTimeString()}] Simulation failed: ${redactedLogErrorMsg}`,
-          ],
-        },
-      });
-      toast({
-        title: 'Simulation Failed',
-        description: redactedErrorMsg,
-        type: 'error',
-      });
-    } finally {
-      setIsLoading(false);
-    }
-  };
+  const handleRunRequest = () => executeGuardedRequest('run');
+  const handleSimulateRequest = () => executeGuardedRequest('simulate');
 
   return {
     isLoading,
     selectedColId,
     unlockDialogOpen,
+    pendingCredentialReview,
     setUnlockDialogOpen,
     setSelectedColId,
+    dismissCredentialReview,
+    approvePendingCredentialReview,
     handleTargetPaste,
     handleSaveActiveRequest,
     handleRunRequest,

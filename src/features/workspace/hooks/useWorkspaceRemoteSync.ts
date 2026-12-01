@@ -11,6 +11,11 @@ import {
   saveGitHubStoredCredential,
 } from '../../../services/github';
 import { useWorkspaceStore } from '../../../store';
+import {
+  canTriggerSideEffect,
+  createUserSideEffectContext,
+  type SideEffectContext,
+} from '../utils/assistant/contracts';
 import { createWorkspaceConflictResult } from '../utils/workspaceConflictResult';
 import {
   createCollectionsSnapshot,
@@ -30,12 +35,20 @@ interface UseWorkspaceRemoteSyncOptions {
   token: string;
   onRequestToken: () => void;
   onError: (error: string) => void;
+  sideEffectContext?: SideEffectContext;
+}
+
+export function canTriggerWorkspaceRemoteSync(
+  sideEffectContext: SideEffectContext,
+): boolean {
+  return canTriggerSideEffect(sideEffectContext, 'remote-sync');
 }
 
 export const useWorkspaceRemoteSync = ({
   token,
   onRequestToken,
   onError,
+  sideEffectContext = createUserSideEffectContext(),
 }: UseWorkspaceRemoteSyncOptions) => {
   const {
     activeWorkspaceId,
@@ -107,10 +120,19 @@ export const useWorkspaceRemoteSync = ({
     setUnpulledCommitsCount,
     setWorkspaceGitHubSyncInfo,
     setWorkspaceSyncStatus,
-    token: remoteCheckToken,
+    token: canTriggerWorkspaceRemoteSync(sideEffectContext)
+      ? remoteCheckToken
+      : '',
   });
 
-  const handleSync = async (direction: 'pull' | 'push') => {
+  const handleSync = async (
+    direction: 'pull' | 'push',
+    overrideContext: SideEffectContext = sideEffectContext,
+  ) => {
+    if (!canTriggerWorkspaceRemoteSync(overrideContext)) {
+      onError('Remote sync is disabled for assistant-origin changes.');
+      return;
+    }
     const gh = activeWorkspace?.github;
     if (!gh) return;
 
@@ -328,7 +350,9 @@ export const useWorkspaceRemoteSync = ({
 
   const resolveConflict = (
     resolutions: Record<string, WorkspaceConflictResolution>,
+    overrideContext: SideEffectContext = sideEffectContext,
   ) => {
+    if (!canTriggerWorkspaceRemoteSync(overrideContext)) return;
     if (!conflict || !activeWorkspace?.github) return;
     let result: ReturnType<typeof createWorkspaceConflictResult>;
     try {

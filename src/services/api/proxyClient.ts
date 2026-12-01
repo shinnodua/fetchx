@@ -2,7 +2,13 @@ import { buildFetchxApiUrl } from './config';
 import { getApiErrorMessage } from './errors';
 import type { ApiRequest, ApiResponse, ProxyResponseBody } from './types';
 
-export async function callCorsProxy(request: ApiRequest): Promise<ApiResponse> {
+export async function callCorsProxy(
+  request: ApiRequest,
+  options?: { protectedSend?: boolean },
+): Promise<ApiResponse> {
+  if (options?.protectedSend) {
+    throw new Error('CORS proxy fallback is disabled for protected requests.');
+  }
   const proxyUrl = buildFetchxApiUrl('/proxy');
   if (!proxyUrl) {
     throw new Error('Fetchx API URL is not configured.');

@@ -1,18 +1,18 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "FetchX",
-  "version": "0.1.10",
+  "version": "0.1.11",
   "identifier": "dev.fetchx.desktop",
   "build": {
     "frontendDist": "../dist",
     "devUrl": "http://localhost:5173",
-    "beforeDevCommand": "bun run dev",
-    "beforeBuildCommand": "bun run build"
+    "beforeDevCommand": "bun run desktop:prepare-sidecar --debug && bun run dev",
+    "beforeBuildCommand": "bun run desktop:prepare-sidecar && bun run build"
   },
   "app": {
     "windows": [
       {
-        "title": "FetchX v0.1.10",
+        "title": "FetchX v0.1.11",
         "width": 1280,
         "height": 800,
         "minWidth": 960,
@@ -29,6 +29,7 @@
     "active": true,
     "createUpdaterArtifacts": true,
     "targets": "all",
+    "externalBin": ["binaries/fetchx-mcp"],
     "icon": [
       "icons/fetchx-32x32.png",
       "icons/fetchx-128x128.png",

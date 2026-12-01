@@ -61,11 +61,25 @@ const parseSavedResponse = (value: unknown): SavedResponse | null => {
 };
 
 const normalizeRequest = (request: RequestItem): RequestItem => ({
-  ...request,
+  id: request.id,
+  name: request.name,
+  type: request.type,
+  target: request.target,
+  abi: request.abi ?? '',
+  functionName: request.functionName ?? '',
+  network: request.network ?? '1',
+  ...(request.contractName !== undefined
+    ? { contractName: request.contractName }
+    : {}),
+  ...(request.customRpcId !== undefined
+    ? { customRpcId: request.customRpcId }
+    : {}),
   args: request.args ?? {},
   headers: request.headers ?? [],
   queryParams: request.queryParams ?? [],
   body: request.body ?? '',
+  ...(request.bodyType !== undefined ? { bodyType: request.bodyType } : {}),
+  ...(request.formData !== undefined ? { formData: request.formData } : {}),
   response: null,
   savedResponses: request.savedResponses ?? [],
   savedResponsesCollapsed: request.savedResponsesCollapsed ?? false,
@@ -154,7 +168,8 @@ export const createCollectionsExportPayload = (
   version: 1,
   exportedAt: new Date().toISOString(),
   collections: collections.map((collection) => ({
-    ...collection,
+    id: collection.id,
+    name: collection.name,
     requests: collection.requests.map(normalizeRequest),
   })),
 });

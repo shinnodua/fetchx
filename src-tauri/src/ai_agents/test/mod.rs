@@ -1,5 +1,8 @@
 use super::{cli, http, models};
 
+mod mcp_bridge_tests;
+mod mcp_tests;
+
 #[test]
 fn parses_openai_compatible_model_responses() {
     let models =

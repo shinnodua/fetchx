@@ -43,16 +43,42 @@ pub(super) fn map_response_headers(header_map: &HeaderMap) -> HashMap<String, St
     headers
 }
 
+pub(super) fn is_loopback_url(url: &str) -> bool {
+    let trimmed = url.trim();
+    matches!(
+        trimmed,
+        "http://127.0.0.1" | "http://localhost" | "http://[::1]"
+    ) || trimmed.starts_with("http://127.0.0.1:")
+        || trimmed.starts_with("http://127.0.0.1/")
+        || trimmed.starts_with("http://localhost:")
+        || trimmed.starts_with("http://localhost/")
+        || trimmed.starts_with("http://[::1]:")
+        || trimmed.starts_with("http://[::1]/")
+}
+
+pub(super) fn build_http_client(
+    url: &str,
+    allow_redirects: Option<bool>,
+) -> Result<reqwest::Client, String> {
+    let mut builder = reqwest::Client::builder().timeout(Duration::from_secs(60));
+    if is_loopback_url(url) {
+        builder = builder.no_proxy();
+    }
+    if allow_redirects == Some(false) {
+        builder = builder.redirect(reqwest::redirect::Policy::none());
+    }
+    builder
+        .build()
+        .map_err(|error| format!("Failed to initialize HTTP client: {error}"))
+}
+
 pub(crate) async fn execute_request(
     request: NativeHttpRequest,
 ) -> Result<NativeHttpResponse, String> {
     validate_url(&request.url)?;
     let method = validate_method(&request.method)?;
 
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(60))
-        .build()
-        .map_err(|error| format!("Failed to initialize HTTP client: {error}"))?;
+    let client = build_http_client(&request.url, request.allow_redirects)?;
 
     let header_map = build_header_map(&request.headers);
 

@@ -11,6 +11,8 @@ pub(crate) struct NativeHttpRequest {
     pub headers: HashMap<String, String>,
     #[serde(default)]
     pub body: Option<String>,
+    #[serde(default)]
+    pub allow_redirects: Option<bool>,
 }
 
 fn default_method() -> String {

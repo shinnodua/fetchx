@@ -22,6 +22,10 @@ interface ResponsePayloadViewerProps {
   data: unknown;
   onSave?: (name: string) => boolean;
   explorerUrl?: string;
+  requestedMode?: {
+    mode: 'pretty' | 'raw' | 'headers';
+    nonce: number;
+  } | null;
 }
 
 export const ResponsePayloadDialog: React.FC<{
@@ -83,6 +87,7 @@ export const ResponsePayloadViewer: React.FC<ResponsePayloadViewerProps> = ({
   data,
   explorerUrl,
   onSave,
+  requestedMode,
 }) => {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [isSaveDialogOpen, setIsSaveDialogOpen] = useState(false);
@@ -108,6 +113,7 @@ export const ResponsePayloadViewer: React.FC<ResponsePayloadViewerProps> = ({
       </div>
       <PayloadTabs
         data={data}
+        requestedMode={requestedMode}
         actions={
           <>
             {explorerUrl && (

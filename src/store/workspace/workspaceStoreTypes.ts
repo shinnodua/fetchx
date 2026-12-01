@@ -64,6 +64,21 @@ export interface WorkspaceState {
   collectionsPanelCollapsed: boolean;
   requestToRevealId: string | null;
   abiLoading: boolean;
+  lastMutationOriginById?: Record<string, 'user' | 'assistant'>;
+  assistantRequestSection?: {
+    requestId: string;
+    section: 'params' | 'headers' | 'auth' | 'body' | 'settings';
+    nonce: number;
+  } | null;
+  assistantResponseView?: {
+    requestId: string;
+    mode: 'pretty' | 'raw' | 'headers';
+    nonce: number;
+  } | null;
+  assistantLogsView?: {
+    requestId: string;
+    nonce: number;
+  } | null;
 
   setSearchTerm: (term: string) => void;
   setCollections: (collections: CollectionItem[]) => void;

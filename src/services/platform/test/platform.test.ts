@@ -71,7 +71,6 @@ describe('platform utilities', () => {
 
   test('uses the desktop command names registered by the local-agent bridge', () => {
     expect(localAiAgentCommandNames).toEqual({
-      chat: 'chat_with_ai_agent',
       discover: 'discover_ai_agents',
       discoverModels: 'discover_ai_agent_models',
     });
@@ -86,5 +85,102 @@ describe('platform utilities', () => {
     ).rejects.toThrow(
       'Native HTTP requests are only available in the desktop app.',
     );
+  });
+
+  test('registers exact MCP assistant Tauri command names and fails closed on web', async () => {
+    const {
+      mcpAssistantCommandNames,
+      startMcpAssistantSession,
+      runMcpAssistantTurn,
+      submitMcpAssistantToolResults,
+      stopMcpAssistantSession,
+      revokeMcpAssistantScope,
+    } = await import('../platform');
+
+    expect(mcpAssistantCommandNames).toEqual({
+      startSession: 'start_mcp_assistant_session',
+      runTurn: 'run_mcp_assistant_turn',
+      submitToolResults: 'submit_mcp_assistant_tool_results',
+      stopSession: 'stop_mcp_assistant_session',
+      revokeScope: 'revoke_mcp_assistant_scope',
+    });
+
+    await expect(
+      startMcpAssistantSession({ agentId: 'cli:codex', workspaceId: 'ws-1' }),
+    ).rejects.toThrow(
+      'MCP assistant sessions are only available in the desktop app.',
+    );
+    await expect(
+      runMcpAssistantTurn({ sessionId: 's-1', epoch: 1, prompt: 'hi' }),
+    ).rejects.toThrow(
+      'MCP assistant sessions are only available in the desktop app.',
+    );
+    await expect(
+      submitMcpAssistantToolResults({
+        sessionId: 's-1',
+        epoch: 1,
+        results: [],
+      }),
+    ).rejects.toThrow(
+      'MCP assistant sessions are only available in the desktop app.',
+    );
+    await expect(
+      stopMcpAssistantSession({ sessionId: 's-1', epoch: 1 }),
+    ).rejects.toThrow(
+      'MCP assistant sessions are only available in the desktop app.',
+    );
+    await expect(
+      revokeMcpAssistantScope({ workspaceId: 'ws-1' }),
+    ).rejects.toThrow(
+      'MCP assistant sessions are only available in the desktop app.',
+    );
+  });
+
+  test('registers exact External MCP Bridge commands/event and fails closed on web', async () => {
+    const {
+      externalMcpBridgeCommandNames,
+      externalMcpToolCallEventName,
+      getExternalMcpBridgeStatus,
+      enableExternalMcpBridge,
+      disableExternalMcpBridge,
+      rotateExternalMcpBridgeToken,
+      submitExternalMcpToolResult,
+      listenExternalMcpToolCall,
+    } = await import('../platform');
+
+    expect(externalMcpBridgeCommandNames).toEqual({
+      getStatus: 'get_external_mcp_bridge_status',
+      enable: 'enable_external_mcp_bridge',
+      disable: 'disable_external_mcp_bridge',
+      rotateToken: 'rotate_external_mcp_bridge_token',
+      submitToolResult: 'submit_external_mcp_tool_result',
+    });
+    expect(externalMcpToolCallEventName).toBe('mcp-external-tool-call');
+
+    await expect(getExternalMcpBridgeStatus()).rejects.toThrow(
+      'External MCP Bridge is only available in the desktop app.',
+    );
+    await expect(enableExternalMcpBridge()).rejects.toThrow(
+      'External MCP Bridge is only available in the desktop app.',
+    );
+    await expect(disableExternalMcpBridge()).rejects.toThrow(
+      'External MCP Bridge is only available in the desktop app.',
+    );
+    await expect(rotateExternalMcpBridgeToken()).rejects.toThrow(
+      'External MCP Bridge is only available in the desktop app.',
+    );
+    await expect(
+      submitExternalMcpToolResult({
+        requestId: 'req-1',
+        isError: false,
+        content: { ok: true },
+      }),
+    ).rejects.toThrow(
+      'External MCP Bridge is only available in the desktop app.',
+    );
+
+    const unlisten = await listenExternalMcpToolCall(() => undefined);
+    expect(typeof unlisten).toBe('function');
+    expect(() => unlisten()).not.toThrow();
   });
 });

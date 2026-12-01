@@ -1,18 +1,23 @@
 [package]
 name = "FetchX"
-version = "0.1.10"
+version = "0.1.11"
 description = "A desktop API and smart-contract workspace"
 authors = ["fetchx.dev"]
 license = "MIT"
 repository = "https://github.com/shinnodua/fetchx"
 edition = "2021"
 rust-version = "1.77.2"
+default-run = "FetchX"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [lib]
 name = "fetchx_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
+
+[[bin]]
+name = "fetchx-mcp"
+path = "src/bin/fetchx_mcp.rs"
 
 [build-dependencies]
 tauri-build = { version = "=2.6.3", features = [] }

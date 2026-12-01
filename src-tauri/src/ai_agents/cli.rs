@@ -10,7 +10,7 @@ use std::{
 };
 
 use super::models::parse;
-use super::types::{AiAgentChatOutput, LocalAiAgent, LocalAiAgentModel};
+use super::types::{CancelSignal, LocalAiAgent, LocalAiAgentModel};
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct AgentCli {
@@ -74,6 +74,10 @@ const SUPPORTED: &[AgentCli] = &[
 const MAX_OUTPUT_BYTES: usize = 1_048_576;
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(120);
 
+pub(super) const CLI_ISOLATION_LABEL: &str = "Unisolated CLI — runs on host machine";
+pub(super) const CLI_UNAVAILABLE_REASON: &str =
+    "Runs on your machine with filesystem, shell, and network access. Opt in via Manage Agents to use.";
+
 pub(super) fn discover() -> Vec<LocalAiAgent> {
     SUPPORTED
         .iter()
@@ -85,6 +89,10 @@ pub(super) fn discover() -> Vec<LocalAiAgent> {
             command: Some(cli.command.to_string()),
             endpoint: None,
             protocol: "cli-prompt".to_string(),
+            qualified: false,
+            requires_opt_in: true,
+            isolation_label: CLI_ISOLATION_LABEL.to_string(),
+            unavailable_reason: Some(CLI_UNAVAILABLE_REASON.to_string()),
         })
         .collect()
 }
@@ -105,38 +113,56 @@ pub(super) fn discover_models(agent_id: &str) -> Result<Vec<LocalAiAgentModel>, 
     Ok(parse(&String::from_utf8_lossy(&output.stdout)))
 }
 
-pub(super) fn chat(
+pub(super) fn run_cli_prompt(
     agent_id: &str,
     model: Option<&str>,
     prompt: &str,
-) -> Result<AiAgentChatOutput, String> {
+    cancel: &CancelSignal,
+) -> Result<String, String> {
+    if cancel.is_cancelled() {
+        return Err("Cancelled".to_string());
+    }
     let cli = cli_by_id(agent_id)?;
     let executable = find_command(cli.command)
         .ok_or_else(|| format!("Could not find the local agent command: {}.", cli.command))?;
-    let output = run_command(build_chat_command_with_executable(
-        cli, executable, model, prompt,
-    ))?;
-    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+    run_cli_prompt_with_executable(cli, executable, model, prompt, cancel)
+}
+
+pub(super) fn run_cli_prompt_with_executable(
+    cli: &AgentCli,
+    executable: impl AsRef<std::ffi::OsStr>,
+    model: Option<&str>,
+    prompt: &str,
+    cancel: &CancelSignal,
+) -> Result<String, String> {
+    if cancel.is_cancelled() {
+        return Err("Cancelled".to_string());
+    }
+    let command = build_chat_command_with_executable(cli, executable, model, prompt);
+    let output = run_command_with_cancel(command, Some(cancel))?;
     if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
         return Err(if stderr.is_empty() {
-            "The local agent exited without a successful response.".to_string()
+            format!("CLI agent exited with status {}.", output.status)
         } else {
             stderr
         });
     }
-    if stdout.is_empty() {
-        return Err(if stderr.is_empty() {
-            format!("{} did not return a response.", cli.name)
-        } else {
-            format!("{} did not return a response: {stderr}", cli.name)
-        });
-    }
-    Ok(AiAgentChatOutput { content: stdout })
+    Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
 }
 
-fn run_command(mut command: Command) -> Result<Output, String> {
-    command.stdout(Stdio::piped()).stderr(Stdio::piped());
+fn run_command(command: Command) -> Result<Output, String> {
+    run_command_with_cancel(command, None)
+}
+
+fn run_command_with_cancel(
+    mut command: Command,
+    cancel: Option<&CancelSignal>,
+) -> Result<Output, String> {
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     let mut child = command.spawn().map_err(|error| error.to_string())?;
     let stdout = child
         .stdout
@@ -155,12 +181,17 @@ fn run_command(mut command: Command) -> Result<Output, String> {
         if let Some(status) = child.try_wait().map_err(|error| error.to_string())? {
             break status;
         }
+        if cancel.is_some_and(CancelSignal::is_cancelled) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("Cancelled".to_string());
+        }
         if Instant::now() >= deadline {
             let _ = child.kill();
             let _ = child.wait();
-            return Err("The local agent exceeded the 120-second safety limit.".to_string());
+            return Err("Timed out".to_string());
         }
-        thread::sleep(Duration::from_millis(50));
+        thread::sleep(Duration::from_millis(40));
     };
 
     let mut stdout = None;

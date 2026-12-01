@@ -1,5 +1,5 @@
 import type React from 'react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Tabs,
   TabsList,
@@ -22,7 +22,7 @@ export const RestRequestSettings: React.FC<RestRequestSettingsProps> = ({
   activeRequest,
 }) => {
   const { toast } = useToast();
-  const { updateActiveRequest } = useWorkspaceStore();
+  const { updateActiveRequest, assistantRequestSection } = useWorkspaceStore();
   const [restTabsByRequestId, setRestTabsByRequestId] = useState<
     Record<string, string>
   >({});
@@ -31,6 +31,20 @@ export const RestRequestSettings: React.FC<RestRequestSettingsProps> = ({
   >({});
 
   const supportsBody = methodSupportsBody(activeRequest.type);
+
+  useEffect(() => {
+    if (assistantRequestSection?.requestId !== activeRequest.id) return;
+    const mappedTab =
+      assistantRequestSection.section === 'headers'
+        ? 'headers'
+        : assistantRequestSection.section === 'body' && supportsBody
+          ? 'body'
+          : 'queryParams';
+    setRestTabsByRequestId((currentTabs) => ({
+      ...currentTabs,
+      [activeRequest.id]: mappedTab,
+    }));
+  }, [activeRequest.id, assistantRequestSection, supportsBody]);
   const savedRestTab = restTabsByRequestId[activeRequest.id];
   const activeRestTab =
     supportsBody && savedRestTab === 'body'

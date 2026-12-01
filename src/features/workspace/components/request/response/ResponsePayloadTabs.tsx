@@ -1,5 +1,5 @@
 import type React from 'react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ChevronDownIcon, ChevronRightIcon } from '../../../../../assets/svgs';
 import {
   Button,
@@ -229,30 +229,54 @@ const PayloadPreview = ({ data }: { data: unknown }) => {
 export const PayloadTabs = ({
   data,
   actions,
+  requestedMode,
 }: {
   data: unknown;
   actions?: React.ReactNode;
-}) => (
-  <Tabs defaultValue="preview" className="flex min-h-0 flex-1 flex-col">
-    <div className="flex flex-wrap items-center justify-between gap-1.5">
-      <TabsList className="h-8 rounded-lg">
-        <TabsTrigger
-          value="preview"
-          className="h-6 rounded-md px-2 text-[10px]"
-        >
-          Preview
-        </TabsTrigger>
-        <TabsTrigger value="raw" className="h-6 rounded-md px-2 text-[10px]">
-          Raw
-        </TabsTrigger>
-      </TabsList>
-      {actions && <div className="flex items-center gap-1">{actions}</div>}
-    </div>
-    <TabsContent value="preview" className="mt-1 flex min-h-0 flex-1 flex-col">
-      <PayloadPreview data={data} />
-    </TabsContent>
-    <TabsContent value="raw" className="mt-1 flex min-h-0 flex-1 flex-col">
-      <RawPayload data={data} />
-    </TabsContent>
-  </Tabs>
-);
+  requestedMode?: {
+    mode: 'pretty' | 'raw' | 'headers';
+    nonce: number;
+  } | null;
+}) => {
+  const [activeTab, setActiveTab] = useState<'preview' | 'raw'>('preview');
+
+  useEffect(() => {
+    if (!requestedMode) return;
+    setActiveTab(requestedMode.mode === 'raw' ? 'raw' : 'preview');
+  }, [requestedMode]);
+
+  return (
+    <Tabs
+      defaultValue="preview"
+      value={activeTab}
+      onValueChange={(value) =>
+        setActiveTab(value === 'raw' ? 'raw' : 'preview')
+      }
+      className="flex min-h-0 flex-1 flex-col"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-1.5">
+        <TabsList className="h-8 rounded-lg">
+          <TabsTrigger
+            value="preview"
+            className="h-6 rounded-md px-2 text-[10px]"
+          >
+            Preview
+          </TabsTrigger>
+          <TabsTrigger value="raw" className="h-6 rounded-md px-2 text-[10px]">
+            Raw
+          </TabsTrigger>
+        </TabsList>
+        {actions && <div className="flex items-center gap-1">{actions}</div>}
+      </div>
+      <TabsContent
+        value="preview"
+        className="mt-1 flex min-h-0 flex-1 flex-col"
+      >
+        <PayloadPreview data={data} />
+      </TabsContent>
+      <TabsContent value="raw" className="mt-1 flex min-h-0 flex-1 flex-col">
+        <RawPayload data={data} />
+      </TabsContent>
+    </Tabs>
+  );
+};
