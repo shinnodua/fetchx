@@ -25,11 +25,12 @@ We have custom-designed, premium components located in `src/components/ui/` and 
 - Always import UI elements from **`../components`** (or `@/components` if aliased). Never bypass the design system.
 - Detailed skill guide: [.agent/skills/design-system-guideline.md](./.agent/skills/design-system-guideline.md)
 
-### 3. Run Verification Checks (Convention, Tests, Lint) Before Finishing
+### 3. Run Verification Checks (Convention, Tests, Lint, Typecheck) Before Finishing
 After implementing changes for any task, you **must** run the following verification commands and fix any errors reported by them before completing your turn:
 1. **Code Convention Audit**: `bun run convention:check --strict` to ensure no convention rules (e.g. 400 lines per file, raw color scales, forbidden `any`, or direct `fetch` outside services) are violated. Fix all violations before proceeding.
 2. **Unit Tests**: `bun run test` (or `bun test`) to ensure all tests pass and newly added/updated unit tests provide coverage. Fix any failing tests.
 3. **Linting and Formatting**: `bun run lint:fix` (or `biome check --write .`) to ensure the codebase remains clean, properly formatted, and free of lint errors.
+4. **Type Checking**: `bun run typecheck` (`tsc -b --noEmit`) to ensure TypeScript project references typecheck cleanly without emitting build artifacts.
 - Detailed skill guide: [.agent/skills/lint-and-fix.md](./.agent/skills/lint-and-fix.md)
 
 ### 4. Add Unit Tests for Every Task
